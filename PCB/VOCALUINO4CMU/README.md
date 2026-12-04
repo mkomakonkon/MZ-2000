@@ -17,9 +17,8 @@ VOCALUINO4CMU-ADP を接続することで CMU-800 に接続可能な全ての�
 
 ### CAD データ：<br>
 
-　　MZ-2000_VOCALUINO4CMU_V2.zip（メイン基板）<br>
+　　VOCALUINO4CMU_Rev.1.0.zip（メイン基板）<br>
 　　VOCALUINO4CMU-ADP.zip（CMU インタフェース用変換基板）<br>
-　　VOCALUINO4CMU_Rev.1.0.SCH.pdf（回路図）<br>
 
 ### スケッチ：sketch/<br>
 
