@@ -4,7 +4,8 @@
 EXINT 割り込みを使った BGM デモ<br>
 [![EXINTデモ](https://img.youtube.com/vi/vsmBn3RxtVs/0.jpg)](https://youtu.be/vsmBn3RxtVs)  <br>
 
-MZ-2000 および CMU-800 システムに向けた音声合成（ボーカル）機能および MIDI インタフェース拡張ボードです。  
+CMU-800と親和性のある音声合成（ボーカル）機能および MIDI インタフェース拡張ボードです。
+メイン基板はMZ-2000の拡張I/Oポートに合わせた構造ですが、VOCALUINO4CMU-ADPを接続することで、CMU-800インタフェースのあるすべてのマイコンで音声合成・MIDI 送出CMU-800への正確なテンポクロック供給が可能になります。（EXINTはMZ-2000専用機能です。）  
 CMU-800 のバス信号を傍受・エミュレートすることで、リアルタイムでの音声合成発音や MIDI 送出をします。  
 また、テンポクロック生成により疑似的に CMU-800 同等の動作をするようになり、基板単体でも CMU アプリによる演奏が可能です。  
 **Rev.1.0 では、/EXINT（割り込み要求）を出力できるようになり、MZ-2000 のプログラム（BASIC＋マシン語）から、割り込みで一定テンポの BGM を鳴らせます。**（[9. EXINT 割り込みによる BGM 演奏](#9-exint-割り込みによる-bgm-演奏)）  
@@ -25,9 +26,7 @@ VOCALUINO4CMU-ADP を接続することで CMU-800 に接続可能な全ての�
 
 　【最小構成】<br>
  　　A1: `CLOCK_UNIT4`（テンポクロック、EXINT、CH8 コマンド、音声発声）<br>
- 　　A2: `MIDI_MULTI_FIX`（MIDI インタフェース）<br>
-
-　`CLOCK_UNIT2` の機能は、`CLOCK_UNIT4` に含まれます。新しく作る場合は `CLOCK_UNIT4` を使ってください。<br>
+ 　　A2: `MIDI_MULTI_FIX2`（MIDI インタフェース）<br>
 
 ### MZ-2000 側のソフト：SOFT/<br>
 
