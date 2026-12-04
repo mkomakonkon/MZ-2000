@@ -1,4 +1,4 @@
-# MZ-2000_VOCALUINO4CMU(Rev.1.0)
+# VOCALUINO4CMU(Rev.1.0)
 [![VOCALUINO4CMU](https://img.youtube.com/vi/cioncoJ0mZI/0.jpg)](https://www.youtube.com/watch?v=cioncoJ0mZI)
 [![EXINTデモ](https://img.youtube.com/vi/vsmBn3RxtVs/0.jpg)](https://youtu.be/vsmBn3RxtVs)  
 （上: 音声合成・MIDI 送出 / 下: EXINT 割り込みを使った BGM デモ）
