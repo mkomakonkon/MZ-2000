@@ -1,7 +1,8 @@
 # VOCALUINO4CMU(Rev.1.0)
+音声合成・MIDI 送出デモ
 [![VOCALUINO4CMU](https://img.youtube.com/vi/cioncoJ0mZI/0.jpg)](https://www.youtube.com/watch?v=cioncoJ0mZI)
+EXINT 割り込みを使った BGM デモ
 [![EXINTデモ](https://img.youtube.com/vi/vsmBn3RxtVs/0.jpg)](https://youtu.be/vsmBn3RxtVs)  
-（上: 音声合成・MIDI 送出 / 下: EXINT 割り込みを使った BGM デモ）
 
 MZ-2000 および CMU-800 システムに向けた音声合成（ボーカル）機能および MIDI インタフェース拡張ボードです。  
 CMU-800 のバス信号を傍受・エミュレートすることで、リアルタイムでの音声合成発音や MIDI 送出をします。  
