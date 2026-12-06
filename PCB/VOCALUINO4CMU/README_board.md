@@ -90,7 +90,7 @@ CMU-800 動作時にやり取りされるバス信号を傍受し、以下の動
 |品名|購入先|備考|参考URL|
 |---|---|---|---|
 |Arduino NANO|Amazonとか|A1,A2||
-|ダイオード|秋月など|D1,1S1588や1N4148などの<br>汎用小信号高速スイッチング・ダイオード|[参考URL](https://akizukidenshi.com/goodsaffix/1n4148.pdf)|
+|ダイオード|秋月など|D1,D3,D4,1S1588や1N4148などの<br>汎用小信号高速スイッチング・ダイオード|[参考URL](https://akizukidenshi.com/goodsaffix/1n4148.pdf)|
 |ショットキーダイオード|秋月など|D2（DC 入力の保護用）<br>順方向電流 1A 以上、逆耐圧 20V 以上、Vf 0.5V 以下が目安<br>例: 1N5819（40V/1A）||
 |8255|樫木総業など|IC6(μPD8255AC-2)|[参考URL](https://www.kashinoki.shop/?pid=143423188)|
 |74LS139|樫木総業など|IC9|[参考URL](https://www.kashinoki.shop/?pid=122646178)|
