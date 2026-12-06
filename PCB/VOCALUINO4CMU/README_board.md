@@ -67,7 +67,6 @@ CMU-800 動作時にやり取りされるバス信号を傍受し、以下の動
 ## 3. 入出力インタフェースと設定端子
 
 <img src="https://github.com/mkomakonkon/MZ-2000/blob/master/PCB/VOCALUINO4CMU/Images/IF%E5%9B%B3.png" width="600"><br>
-> ※ 画像は Rev.0.x のものです。Rev.1.0 の実装に合わせて、差し替え予定です。
 
 | 番号 | 名称 | 説明 |
 | ----- | ----- | ----- |
