@@ -99,8 +99,8 @@ CMU-800 動作時にやり取りされるバス信号を傍受し、以下の動
 |スライドスイッチ|Amazonなど|SW2<br>MSS22D18 または JS202011CQN<br>1x3のピンヘッダ＋ショートプラグでもOK|[参考URL](https://www.amazon.co.jp/Moechando-MSS22D18-%E3%82%B9%E3%83%A9%E3%82%A4%E3%83%89%E3%82%B9%E3%82%A4%E3%83%83%E3%83%81-%EF%BC%88%E5%85%A5%E8%8D%B7%E4%BA%88%E5%AE%9A%E3%81%82%E3%82%8A%EF%BC%89-%E5%9E%8B%E7%95%AA%EF%BC%9AMSS22D18-DIP/dp/B0992L2C1T/ref=pd_lpo_d_sccl_1/355-3740418-0222466?pd_rd_w=YHMTj&content-id=amzn1.sym.855d8f70-df76-4181-80b0-56e48ae3bb9b&pf_rd_p=855d8f70-df76-4181-80b0-56e48ae3bb9b&pf_rd_r=1K475RC5FGA6KESNVT6K&pd_rd_wg=5bmXq&pd_rd_r=0bd7d6ca-add1-47c1-b151-93f5c52463c7&pd_rd_i=B0992L2C1T&psc=1)|
 |DINコネクタ|秋月など|J6、MIDIコネクタ|[参考URL](https://akizukidenshi.com/catalog/g/g109565/)|
 |ゆっくりチップ|アクエスト|U1,U2,U3,U4、ATP3011R4-PU<br>★この型番以外のATPは歌えないので注意！！|[参考URL](https://store.a-quest.com/items/7414356)|
-|AudioJack<br>ST-005-G|秋月など|CLK-OUT1,VOUT1<br>★ATP や クロック出力 未使用時は不要<br>アリエク、PJ321でも可|[参考URL](https://akizukidenshi.com/goodsaffix/ST-005-G.pdf)|
-|トランジスタ|秋月など|Q1、2SC1815L-GR<br>★外部クロック未使用の場合不要<br>GRはアナログシンセにも使える<BR>CMU-800に使われている2SC945でもOK|[参考URL](https://akizukidenshi.com/catalog/g/g106477/)|
+|AudioJack<br>ST-005-G|秋月など|CLK-OUT1,VOCAL-OUT1<br>★ATP や クロック出力 未使用時は不要<br>アリエク、PJ321でも可|[参考URL](https://akizukidenshi.com/goodsaffix/ST-005-G.pdf)|
+
 
 ---
 ## 5. 他機種（MZ-2000 以外）での利用：CMU-800 変換基板
