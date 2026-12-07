@@ -130,7 +130,6 @@ https://ja.aliexpress.com/item/33056457025.html?spm=a2g0o.order_list.order_list_
 > [!CAUTION]
 > **注意**：CMU-800と同時に演奏させる場合、同時にバスを駆動してしまうので、スタンドアロンモードにはしないでください。
 * SW2 は、8255 の RD の有効/無効も、同時に切り替えます。
-* 外部クロックモジュールからクロックを入力する Rev.0.x の「Mode C」は、Rev.1.0 にはありません。クロックは、基板上の A1（`CLOCK_UNIT4.ino`）が作ります。
 
 ---
 ## 7. Arduino Nano スケッチ（プログラム）説明
