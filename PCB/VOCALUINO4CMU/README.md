@@ -173,7 +173,7 @@ https://ja.aliexpress.com/item/33056457025.html?spm=a2g0o.order_list.order_list_
 >
 >  * ピン変化割り込み（PCINT）を利用し、Q エッジの検出イベントをリングバッファへ格納することで高速・安全な信号処理を実現しています。
 >
->  * `PIN_VOICE_RST`（D9）の立ち下がりを検知すると、歌詞インデックスをリセットして先頭から再演奏する機能を搭載（※配線・運用により調整可能）。
+>  * `PIN_VOICE_RST`（D9）の立ち下がりを検知すると、歌詞インデックスをリセットして先頭から再演奏する機能を搭載しています。**ただし、この D9 のリセット入力は、Rev.0.3 の基板にあった機能で、現行基板（Rev.1.0 以降）にはありません。** 現行基板の D9 は、A1 ではテンポクロック、A2 ではドラム入力につながっています。歌詞のリセットには、`V4C-曲名.ino` の CH8 コマンド（CV=2）を使ってください。
 >
 >  * 歌詞データ（文字列テーブル）は Flash メモリ（`PROGMEM`）上に保持し、SRAM 容量を節約しています。
 
@@ -213,6 +213,7 @@ https://ja.aliexpress.com/item/33056457025.html?spm=a2g0o.order_list.order_list_
 >
 >  * 各チャンネルの GM 楽器番号（Program Change）や初期ボリューム（Control Change #7）をコード内で柔軟にアサイン可能です。
 >
+
 #### 2. （補足）A2 への `Vocaluino4CMU_setisyun_CPX.ino` 流用について
 
 Arduino Nano（A2）側のソケットに挿入した ATP3011R4-PU を使用して歌唱させる場合、`Vocaluino4CMU_setisyun_CPX.ino` をそのまま流用・書き込みすることが可能です。
@@ -256,7 +257,7 @@ Arduino Nano（A2）側のソケットに挿入した ATP3011R4-PU を使用し�
 
 2. **配線および設定上の注意点**
 
-   * D9 ピンは `CLOCK_UNIT4.ino` と `V4C-曲名.ino` ではクロック出力、`Vocaluino4CMU_setisyun_CPX.ino` ではリセット入力（`PIN_VOICE_RST`）、`MIDI_MULTI_FIX.ino` ではドラム入力ピンとして使用されます。書き込むスケッチと基板のスイッチ設定（SW2）が合致しているか確認してください。
+   * D9 ピンは `CLOCK_UNIT4.ino` と `V4C-曲名.ino` ではクロック出力、`Vocaluino4CMU_setisyun_CPX.ino` ではリセット入力（`PIN_VOICE_RST`。現行基板にはこの入力はありません）、`MIDI_MULTI_FIX.ino` ではドラム入力ピンとして使用されます。書き込むスケッチと基板のスイッチ設定（SW2）が合致しているか確認してください。
 
    * I2C アドレスの重複を避けるため、基板上に複数の ATP3011R4-PU を実装する場合は、LSI ごとにアドレス設定（`0x2E`, `0x2F` 等）が正しく行われていることを確認してください。
 
