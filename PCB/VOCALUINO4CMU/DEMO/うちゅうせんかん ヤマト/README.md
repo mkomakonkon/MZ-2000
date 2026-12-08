@@ -98,4 +98,6 @@ DumpListEditor（MZ-80B モード）で **CMU-800 プレイヤー用の MML** �
 
 ## 参考
 
-- DumpListEditor 説明: <https://bugfire2009.ojaru.jp/readme_dle.txt>
+- [PC-8001を懐かしむページ（DumpListEditor 配布元）](https://bugfire2009.ojaru.jp/)
+  - [DumpListEditor の説明（ダンプリスト入力）](https://bugfire2009.ojaru.jp/input.html)
+  - [ダウンロード](https://bugfire2009.ojaru.jp/download.html)
