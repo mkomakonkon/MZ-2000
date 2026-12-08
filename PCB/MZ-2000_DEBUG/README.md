@@ -10,6 +10,7 @@
 カードエッジ用のコネクタはアリエクなどで入手可能です。<br>
 https://ja.aliexpress.com/item/33056457025.html?spm=a2g0o.order_list.order_list_main.116.79cf585aADnaRj&gatewayAdapt=glo2jpn<br>
 ケーブルは 1 ピン同士が導通するようにストレート接続してください。<br>
+ケーブルは長すぎると動作が不安定になります。80cmではNG,70cmでは今のところ問題なしです。  
 
 <img src="https://github.com/mkomakonkon/MZ-2000/blob/master/PCB/MZ-2000_DEBUG/Images/picture.png" width="300">  
 こちらのコネクタもアリエクなどで入手可能です。<br>
