@@ -129,7 +129,8 @@ CMU-800 と同じインタフェースのため、CPU アプリで演奏でき�
 カードエッジ用のコネクタはアリエクなどで入手可能です。<br>
 https://ja.aliexpress.com/item/33056457025.html?spm=a2g0o.order_list.order_list_main.116.79cf585aADnaRj&gatewayAdapt=glo2jpn<br>
 ケーブルは 1 ピン同士が導通するようにストレート接続してください。<br>
-これにより、MZ-2000 以外の環境でも本ボードを「CMU-800 互換の音声合成・MIDI 機器」として使用できると思います。
+これにより、MZ-2000 以外の環境でも本ボードを「CMU-800 互換の音声合成・MIDI 機器」として使用できると思います。  
+このケーブルは[MZ-2000_DEBUG](https://github.com/mkomakonkon/MZ-2000/blob/master/PCB/MZ-2000_DEBUG)でも使用可能です。  
 
 ---
 ## 6. 動作モードとスイッチ設定
