@@ -5,7 +5,7 @@
 1. MZ-2000_VOCALUINO4CMU 上の **J2**（2×22 ピンヘッダ）に変換サブ基板 `VOCALUINO4CMU-ADP` をはんだ付け・実装します。
 2. 各機種用 CMU-800 インタフェースボードと `VOCALUINO4CMU-ADP` の間を **50pin フラットケーブル** で接続します。
 
-<img src="https://github.com/mkomakonkon/MZ-2000/blob/master/PCB/VOCALUINO4CMU/Images/ADP-F.png" width="300"><img src="https://github.com/mkomakonkon/MZ-2000/blob/master/PCB/VOCALUINO4CMU/Images/ADP-B.png" width="300"><br>
+<img src="https://github.com/mkomakonkon/MZ-2000/blob/master/PCB/MZ-2000_DEBUG/Images/IF-SIDE.png" width="300"><img src="https://github.com/mkomakonkon/MZ-2000/blob/master/PCB/MZ-2000_DEBUG/Images/IF-SIDE.png" width="300"><br>
 <img src="https://github.com/mkomakonkon/MZ-2000/blob/master/PCB/VOCALUINO4CMU/Images/50pinフラットケーブル.jpg" width="300"><br>
 カードエッジ用のコネクタはアリエクなどで入手可能です。<br>
 https://ja.aliexpress.com/item/33056457025.html?spm=a2g0o.order_list.order_list_main.116.79cf585aADnaRj&gatewayAdapt=glo2jpn<br>
