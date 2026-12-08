@@ -10,6 +10,9 @@ CMU-800 のバス信号を傍受・エミュレートすることで、リアル
 **Rev.1.0 以降、/EXINT（割り込み要求）を出力できるようになり、MZ-2000 のプログラム（BASIC＋マシン語）から、割り込みで一定テンポの BGM を鳴らせます。**（[9. EXINT 割り込みによる BGM 演奏](#9-exint-割り込みによる-bgm-演奏)）  
 VOCALUINO4CMU-ADP を使用することで MZ-2000以外のCMU-800 インターフェースにも接続可能になります。   
 （VOCALUINO4CMU-ADP 使用時は電源がありませんので、5V-GND 間に給電してください。Arduino につながった USB ケーブルでの給電では動作しませんでした。）
+yanatakaさんがCMU‐800インタフェースを公開されています。
+[MZ-2000用](https://github.com/yanataka60/MZ-2000_CMU800)
+[PC-8001用](https://github.com/yanataka60/PC-8001_CMU800)
 
 ---
 ## 1. ファイルについて
