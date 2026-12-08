@@ -12,6 +12,6 @@ https://ja.aliexpress.com/item/33056457025.html?spm=a2g0o.order_list.order_list_
 ケーブルは 1 ピン同士が導通するようにストレート接続してください。<br>
 
 <img src="https://github.com/mkomakonkon/MZ-2000/blob/master/PCB/MZ-2000_DEBUG/Images/picture.png" width="300">  
-こちらのコネクタもアリエクなどで入手可能です。  
-[44ピンライトアングル](https://ja.aliexpress.com/item/4001146953252.html?spm=a2g0o.order_list.order_list_main.118.771a585aDmi7cl&gatewayAdapt=glo2jpn)  
-[44ピンストレート](https://ja.aliexpress.com/item/4000490392119.html?spm=a2g0o.order_list.order_list_main.133.771a585aDmi7cl&gatewayAdapt=glo2jpn)  
+こちらのコネクタもアリエクなどで入手可能です。<br>
+[44ピンライトアングル](https://ja.aliexpress.com/item/4001146953252.html?spm=a2g0o.order_list.order_list_main.118.771a585aDmi7cl&gatewayAdapt=glo2jpn)<bt></bt>
+[44ピンストレート](https://ja.aliexpress.com/item/4000490392119.html?spm=a2g0o.order_list.order_list_main.133.771a585aDmi7cl&gatewayAdapt=glo2jpn)<br>
