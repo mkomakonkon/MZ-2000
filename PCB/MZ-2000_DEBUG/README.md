@@ -2,7 +2,7 @@
 タイミングが厳しいカードは動かないかもしれません。  
 
 ### 接続・使用方法(工事中)
-1. MZ-2000_VOCALUINO4CMU 上の **J2**（2×22 ピンヘッダ）に変換サブ基板 `VOCALUINO4CMU-ADP` をはんだ付け・実装します。
+1. **F1**にPTCまたはジャンパー線をはんだ付けします。(過去にDEBUG中に電源-GNDをショートしたことがあるため)
 2. 各機種用 CMU-800 インタフェースボードと `VOCALUINO4CMU-ADP` の間を **50pin フラットケーブル** で接続します。
 
 <img src="https://github.com/mkomakonkon/MZ-2000/blob/master/PCB/MZ-2000_DEBUG/Images/IF-SIDE.png" width="300"><img src="https://github.com/mkomakonkon/MZ-2000/blob/master/PCB/MZ-2000_DEBUG/Images/DEBUG-SIDE.png" width="300"><br>
