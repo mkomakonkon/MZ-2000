@@ -122,22 +122,9 @@ const char * const string_table[] PROGMEM = {
 | `tan` | `tann` |
 | `run` | `runn` |
 
-### 発音の注意(ち・つ)
+### ち・つ の記号
 
-ATP3011R4 で、次のように発音されることがわかっています。
-
-| 書いた記号 | 実際の発音 |
-|---|---|
-| `ti` | ティ |
-| `tu` | トゥ |
-
-データシートの読み記号表(14.4)では、「ち」= `ti`/`chi`、「つ」= `tu`/`tsu` となっています。また、「ティ」は `thi`、「トゥ」は `twu` です。
-「ち」「つ」と歌わせたい場合は、`chi`・`tsu` の発声データを作って使ってください。
-
-```cpp
-const char chi[] PROGMEM = "chiiiiiiiiiiiiiiiiiiiiiiiiiii";
-const char tsu[] PROGMEM = "tsuuuuuuuuuuuuuuuuuuuuuuuuuuu";
-```
+「ち」は `ti` と `chi`、「つ」は `tu` と `tsu` のどちらで書いても、同じ発音になります(V4C-ALLVOICE で確認済み)。
 
 ### 歌わないようにする方法
 
