@@ -18,7 +18,7 @@
   1. D9ピンからのハードウェア・テンポクロック出力
      - 起動時は DEFAULT_BPM (この曲は190BPM)
      - PCのシリアルモニタ（115200bps）から数値入力でBPM変更
-  2. 歌唱 (SING_CH、既定 CH1 = Q0)
+  2. 歌唱 (SING_CH、既定 CH1 = Q0。SING_CH=0 で歌わない＝インスト版)
      - ゲート立ち下がり : VD[5:0] を音階として、歌詞を1つ進めて発声
      - ゲート立ち上がり : 発声停止 (Break)
   3. CH8 (Q7) のゲート立ち下がり時、VD[5:0] (CV) をコマンド番号として実行
@@ -50,6 +50,11 @@
 // ============================================================
 // 起動時のテンポ。楽曲データでテンポ指定を省略できる
 #define DEFAULT_BPM 190.0   // この曲(SEISYUN)は 190BPM
+
+// 歌わせるCHを 1〜7 で指定 (CH8はコマンド用)
+//   0 = 歌わない(インスト版)。CH1〜CH7 をすべて楽器パートに使える
+//       CV=63 のセリフ、テンポ、CH8コマンドは今までどおり動く
+#define SING_CH 1
 // 歌詞データ (string_table) は、ファイルの中ほど「歌詞データ登録」にある
 // ============================================================
 
@@ -487,9 +492,8 @@ const int PIN_G    = A3;   // CHD = /G
 const int PIN_D    = 8;    // GATE = D
 const int PIN_ATP_RST = 13; // *ATP_RST
 
-// 歌わせるCHを1〜8で指定 (CH8はコマンド用なので、1〜7を使う)
-const uint8_t SING_CH = 1;
-const uint8_t SING_Q  = SING_CH - 1;
+// SING_Q : 歌うCHの Q番号 (SING_CH=0 の時は、どのCHとも一致しない値にして歌わない)
+const uint8_t SING_Q  = (SING_CH == 0) ? 0xFF : (uint8_t)(SING_CH - 1);
 
 // コマンド用CH
 const uint8_t CMD_CH = 8;
@@ -847,7 +851,8 @@ void setup() {
   (void)PINB;
 
   Serial.print("--- VOCALUINO4CMU Ready (V4C-SEISYUN)  SING_CH=");
-  Serial.print(SING_CH);
+  if (SING_CH == 0) Serial.print("0 (歌わない)");
+  else              Serial.print(SING_CH);
   Serial.print("  Lyrics=");
   Serial.print(LYRIC_COUNT);
   Serial.println(" ---");
