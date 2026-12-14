@@ -8,7 +8,7 @@ MIDI ファイルを変換して MZ-2000 で演奏します (CH1 = ミクの歌�
 ## 必要なもの
 - MZ-2000
 - 基板: yanataka さんの [MZ-2000_SD-NiseRamFile-](https://github.com/yanataka60/MZ-2000_SD-NiseRamFile-/tree/main/Kiacd/PCB) 用の基板 + WeAct RP2350B
-- USB Type-C → A 変換アダプタ (RP2350B の Type-C に挿し、ポケミクをつなぐ。USB ハブは使えません)
+- USB Type-C → A 変換アダプタ (RP2350B の Type-C に挿し、ポケミクをつなぐ。ダイソーで１００円で売ってました。)
 - ポケット・ミク
 - mzt ファイルを MZ-2000 に読み込む手段 (モニタの `L` で読み込みます)
 
