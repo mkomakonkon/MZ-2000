@@ -1,5 +1,6 @@
 # ATP3011R4-TUNING（ATP-TUNER）
-# このREADMEをAIに食わせて手順を教えてもらえば、いちいち読まなくて済むと思います。
+# 読むのが面倒なら、このREADMEをAIに食わせて手順を教えてもらうと良いでしょう。
+[![ATP-TUNER](https://img.youtube.com/vi/Se19vUwyB74/0.jpg)](https://www.youtube.com/watch?v=Se19vUwyB74)<br>
 
 VOCALUINO4CMU に載せた音声合成LSI **ATP3011R4-PU（AquesTalk pico）** の音程を合わせるツールです。
 基板を改造せずに、Arduino Nano から I2C 経由で ATP の内部クロック（OSCCAL）を書き換えます。
