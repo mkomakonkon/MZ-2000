@@ -1,5 +1,5 @@
 # ATP3011R4-TUNING（ATP-TUNER）
-# 読むのが面倒なら、このREADMEをAIに食わせて手順を教えてもらうと良いでしょう。
+# 長々と書いてありますが、このREADMEをAIに食わせて手順を教えてもらうと楽かもしれません
 [![ATP-TUNER](https://img.youtube.com/vi/Se19vUwyB74/0.jpg)](https://www.youtube.com/watch?v=Se19vUwyB74)<br>
 
 VOCALUINO4CMU に載せた音声合成LSI **ATP3011R4-PU（AquesTalk pico）** の音程を合わせるツールです。
