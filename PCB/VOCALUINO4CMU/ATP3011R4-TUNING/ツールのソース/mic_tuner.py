@@ -23,6 +23,13 @@ SR = 44100          # サンプリング周波数
 FRAME = 4096        # 解析フレーム長 (約93ms)
 FMIN, FMAX = 80.0, 2000.0
 CENT_PER_STEP = 7.5  # OSCCAL 1段あたりのセント
+SOUND_DB = -70.0     # これより大きければ「何か音が入っている」とみなす
+ADVISE_SEC = 8.0     # 音が入っているのに判定が出ない状態がこの秒数続いたら案内を出す
+ADVISE_TEXT = ("音は届いていますが、音程を判定できません。\n"
+               "・「オーディオの強化」がオンだと、チップの声が消されることがあります。\n"
+               "　［設定］→［システム］→［サウンド］→ 使っているマイク →「オーディオの強化」を「オフ」にして、"
+               "［停止］→［開始］を押し直してください。\n"
+               "・チップをマイクに近づけるか、音量しきい値を左へ下げてみてください。")
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
 
@@ -85,6 +92,51 @@ def describe(freq):
     return name, cents_near, rel_a * 100.0
 
 
+# ---------------------------------------------------------------- 視聴用の音
+def _make_tone(k, octave, dur, sr=44100):
+    """音階k(0=C..11=B)の波形（倍音入りで声に近い音色）。float32 の numpy 配列"""
+    midi = 12 * (octave + 1) + k
+    f = 440.0 * 2 ** ((midi - 69) / 12)
+    t = np.arange(int(sr * dur)) / sr
+    y = sum((0.55 ** (h - 1)) * np.sin(2 * np.pi * f * h * t) for h in range(1, 7))
+    env = np.minimum(1, np.minimum(t / 0.03, (dur - t) / 0.08))
+    return (0.25 * y / np.max(np.abs(y)) * env).astype(np.float32)
+
+
+def play_note(k, octave=4, dur=1.2):
+    """音階k(0=C..11=B)をPCから鳴らす。
+    Windows では標準の winsound で「既定のスピーカー」に出す（sounddevice より確実）。
+    それ以外や winsound が使えないときは sounddevice で鳴らす。
+    成功なら None、失敗ならエラーの文字列を返す（ATP-TUNER本体からも使う）"""
+    sr = 44100
+    y = _make_tone(k, octave, dur, sr)
+    try:
+        import winsound
+        import wave
+        import tempfile
+        import os
+        path = os.path.join(tempfile.gettempdir(), "atp_tuner_listen.wav")
+        pcm = (y * 32767).astype("<i2").tobytes()
+        with wave.open(path, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(sr)
+            w.writeframes(pcm)
+        winsound.PlaySound(None, 0)   # 鳴っている途中なら止める
+        winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        return None
+    except Exception:
+        pass                          # Windows 以外、または winsound で失敗 → sounddevice で鳴らす
+    try:
+        import sounddevice as sd
+        sd.play(y, sr)
+        return None
+    except ImportError:
+        return "sounddevice が未インストールです"
+    except Exception as e:
+        return f"再生できません: {e}"
+
+
 # ---------------------------------------------------------------- GUI
 class App:
     def __init__(self, root, get_osccal=None, on_apply=None):
@@ -105,6 +157,9 @@ class App:
         self.blocks = 0           # 受け取ったブロック数（診断用）
         self.peak = 0.0
         self.cb_status = ""
+        self.started_at = 0.0     # ［開始］した時刻
+        self.ok_seen = False      # 一度でも「OK」判定が出たか
+        self.sound_frames = 0     # 音が入っていたフレーム数
 
         # --- マイク選択
         top = ttk.Frame(root, padding=8)
@@ -158,7 +213,8 @@ class App:
         self.why = ttk.Label(sens2, text="", foreground="#606060")
         self.why.pack(side="left", padx=12)
 
-        self.diag = ttk.Label(mic, text="", foreground="#a00000", padding=(8, 2))
+        self.diag = ttk.Label(mic, text="", foreground="#a00000", padding=(8, 2), wraplength=660,
+                              justify="left")
         self.diag.pack(fill="x")
 
         # --- リアルタイム表示
@@ -173,7 +229,7 @@ class App:
         # --- 判定結果
         res = ttk.LabelFrame(mic, text="判定結果（1回の発声ごと）", padding=8)
         res.pack(fill="x", padx=8, pady=6)
-        self.res_lbl = ttk.Label(res, text="チップに「ら」と言わせてください", font=("", 14, "bold"))
+        self.res_lbl = ttk.Label(res, text="チップで「ラ」の音を出してください", font=("", 14, "bold"))
         self.res_lbl.pack(anchor="w")
         row = ttk.Frame(res)
         row.pack(anchor="w", pady=4)
@@ -227,6 +283,10 @@ class App:
             return
         dev = int(self.dev_var.get().split(":")[0])
         self.blocks, self.peak, self.cb_status = 0, 0.0, ""
+        import time
+        self.started_at = time.time()
+        self.ok_seen = False
+        self.sound_frames = 0
         self.buf[:] = 0
         global SR
         tried = []
@@ -271,10 +331,21 @@ class App:
         elif self.blocks > 80 and self.peak == 0.0:
             self.diag.config(text="マイクの音が完全に0です。Windowsの［設定］→［プライバシーとセキュリティ］→［マイク］で"
                                   "「デスクトップ アプリにマイクへのアクセスを許可する」をオンにしてください。", foreground="#a00000")
+        elif self.need_advice():
+            self.diag.config(text=ADVISE_TEXT, foreground="#a00000")
         elif self.cb_status:
             self.diag.config(text=f"受信 {self.blocks} ブロック / 最大 {self.peak:.4f} / 警告: {self.cb_status}", foreground="#a00000")
         else:
             self.diag.config(text=f"受信 {self.blocks} ブロック / 最大 {self.peak:.4f}", foreground="#606060")
+
+    def need_advice(self):
+        """音は入っているのに、しばらく一度も判定が出ないか"""
+        import time
+        if self.ok_seen or self.started_at == 0.0:
+            return False
+        if time.time() - self.started_at < ADVISE_SEC:
+            return False
+        return self.sound_frames >= 20      # 約1秒ぶん以上、音が入っていた
 
     def add_apply_btn(self, parent):
         """ATP-TUNERから開いたときだけ「新しい値に入れる」ボタンを出す"""
@@ -356,23 +427,10 @@ class App:
         self.play_tone(self.sel_note)
 
     def play_tone(self, k, dur=1.2):
-        """音階k(0=C..11=B)を選択オクターブで鳴らす。倍音入りで声に近い音色"""
-        try:
-            import sounddevice as sd
-        except ImportError:
-            self.ear_lbl.config(text="sounddevice が未インストールです")
-            return
-        midi = 12 * (self.oct_var.get() + 1) + k
-        f = 440.0 * 2 ** ((midi - 69) / 12)
-        sr = 44100
-        t = np.arange(int(sr * dur)) / sr
-        y = sum((0.55 ** (h - 1)) * np.sin(2 * np.pi * f * h * t) for h in range(1, 7))
-        env = np.minimum(1, np.minimum(t / 0.03, (dur - t) / 0.08))
-        y = (0.25 * y / np.max(np.abs(y)) * env).astype(np.float32)
-        try:
-            sd.play(y, sr)
-        except Exception as e:
-            self.ear_lbl.config(text=f"再生できません: {e}")
+        """音階k(0=C..11=B)を選択オクターブで鳴らす"""
+        err = play_note(k, self.oct_var.get(), dur)
+        if err:
+            self.ear_lbl.config(text=err)
             return
         # 自分の音をマイクが拾って判定しないよう、鳴らしている間は判定を止める
         import time
@@ -443,6 +501,8 @@ class App:
         db = 20 * math.log10(rms) if rms > 1e-9 else -120.0
         self.level["value"] = max(0.0, db + 80)
         self.level_lbl.config(text=f"{db:.0f} dB")
+        if db > SOUND_DB:
+            self.sound_frames += 1
         freq, conf = (None, 0.0)
         import time
         if time.time() < self.playing_until:
@@ -456,6 +516,7 @@ class App:
                 self.why.config(text=f"明瞭度不足 {conf:.2f}（{freq:.0f} Hz?）", foreground="#a00000")
             else:
                 self.why.config(text=f"OK 明瞭度 {conf:.2f}", foreground="#008000")
+                self.ok_seen = True
         else:
             self.why.config(text="音量不足（しきい値以下）", foreground="#606060")
 
