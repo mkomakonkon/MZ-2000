@@ -1,0 +1,609 @@
+;==========================================================
+; pmm_main.z80  -  MZ-POKEMIKU  PMM PLAYER Ver 0.2
+;
+;   CMU-800 PLAYER Ver 0.33B (MKOMA) を元に、MIDI (ポケミク) 用にした
+;   モニタ MZ-1Z001M (NiseRamFile 版) の L で読み込むと 12A0H から実行される
+;     0000H-10FBH : モニタ (1100H-129FH はモニタの作業領域)
+;     12A0H-      : このプログラム (PMM-PLAYER.mzt。読み込み 12A0H / 実行 12A0H)
+;     2000H-DFFFH : GRAM の画像 (V0.33B と同じ。起動時に GRAM へ展開した後は曲データの場所になる)
+;     2000H-FFFFH : 曲データ (PMM-曲名.mzt を L で読み込む。実行 12A0H なので読んだ後このメニューに戻る)
+;
+;   GRAM のアニメーション: 拍の頭から GRAM3 -> GRAM2 -> GRAM1 -> GRAM2 (1 拍で 1 回り)
+;     合図は 4 分音符 = 96 回なので、24 回ごとに 1 コマ進める
+;
+;   メニュー  P:PLAY  O:LOOP PLAY  Q:STOP  L:LOAD
+;   画面: 一番上に曲名。演奏中はメニューを消して PLAYING だけ。LOAD の時は CG を消す
+;   L はモニタの L コマンド (01CBH)
+;
+;   曲データ (2000H-)
+;     +0  "PMM", 02H/03H/04H  目印 (04H = 待ちが 1 バイトの形。下の「04H の時」)
+;     +4  曲名 16 バイト     (00H で終わる)
+;     +20 最初のテンポ 12 バイト ("U5208",0DH,00H = 合図の間隔 マイクロ秒)
+;     +32 CG を動かし始めるコマ (2 バイト。コマ = 1/4 拍。最初のノートの所)
+;     +34 CG を止めるコマ       (2 バイト。最後のノートの所。0 = 止めない)
+;     +36 演奏データ   (時間の単位 = 4 分音符の 1/96)
+;           待ち     00-7FH = その数だけ合図を待つ
+;                    80-FEH = 2 バイト ((1 バイト目 & 7FH) * 256 + 2 バイト目)
+;                    FFH    = 曲の終わり
+;           バイト数 00-40H = MIDI バイト (9FH へ)
+;                    81-8FH = 基板へのコマンド (9EH へ。テンポの変化 "U....",0DH)
+;           データ (バイト数ぶん)
+;
+;   04H の時 (+36 からが違う)
+;     +36 待ちの表 16 バイト (よく出る待ち 15 個。1-255)
+;     +52 演奏データ  1 バイトずつ見て
+;           00-CFH, E0-F3H, F5-FEH = MIDI (9FH へ)
+;           D0-DEH = 待ちの表の (下 4 ビット) 番目の数だけ合図を待つ
+;           DFH lo hi = 待ち (16 ビット)
+;           F4H n データ = 基板へのコマンド n バイト (9EH へ。最初の "X1" やテンポの変化)
+;           FFH    = 曲の終わり
+;         (D0-DFH はチャンネルプレッシャー, F4H は MIDI で使わない番号なので借りている)
+;
+;   基板 (pokemiku_if)  9EH OUT=コマンド IN bit0=テンポの合図
+;                       9FH OUT=MIDI / F9H=全消音   IN bit0=空き 64 バイト以上
+;
+;   アセンブラ: AILZ80ASM / z80asm
+;==========================================================
+
+;---- モニタ MZ-1Z001M のルーチン (V0.33B と同じ) ----
+PRNT:       EQU     08C6H           ; A を 1 文字表示
+POINT:      EQU     0C29H           ; HL <- カーソル位置の VRAM アドレス
+MLOAD:      EQU     01CBH           ; モニタの L コマンド
+CSRXY:      EQU     11D1H           ; カーソル位置
+
+SONGTOP:    EQU     2000H           ; 曲データの先頭
+SONGDATA:   EQU     SONGTOP+36      ; 演奏データ
+FRAMET:     EQU     24              ; 合図 24 回 (4 分音符 = 96) で 1 コマ
+CGSTILL:    EQU     01H             ; 止まっている時に出す GRAM の面 (01H = GRAM1)
+
+            ORG     12A0H
+
+START:      LD      SP,SONGTOP      ; スタックは 2000H から下へ
+            CALL    MEM2GRAM        ; 画像を GRAM へ (最初の 1 回だけ)
+            LD      A,0F9H          ; 全消音
+            OUT     (9FH),A
+MENU:       CALL    CGON            ; CG を表示
+            CALL    HEADER          ; タイトルと曲名
+            LD      HL,MENUTXT
+            CALL    PRSTR
+            LD      HL,SPDTXT       ; テンポ: T で決めた BPM
+            LD      A,(HL)
+            OR      A
+            JR      NZ,MT1
+            CALL    CHKSONG         ; 決めていなければ 曲のテンポ (+28。古い曲データには無い)
+            JR      NZ,MT2
+            LD      HL,SONGTOP+28
+            LD      A,(HL)
+            CP      30H
+            JR      C,MT2
+            CP      3AH
+            JR      NC,MT2
+MT1:        CALL    PRSTR
+            LD      HL,TXTBPM
+            CALL    PRSTR
+            JR      MT3
+MT2:        LD      HL,TXTSONG
+            CALL    PRSTR
+MT3:        LD      HL,MENUTXT2
+            CALL    PRSTR
+MENU2:      CALL    INPUT
+            CP      50H             ; P:PLAY
+            JR      Z,CMD_P
+            CP      4FH             ; O:LOOP PLAY
+            JR      Z,CMD_O
+            CP      4CH             ; L:LOAD
+            JR      Z,CMD_L
+            CP      54H             ; T:TEMPO
+            JP      Z,CMD_T
+            JR      MENU2
+CMD_L:      CALL    CGOFF           ; LOAD は CG を消す
+            XOR     A               ; 新しい曲は 曲のテンポから (T で決めた BPM を消す)
+            LD      (SPDTXT),A
+            JP      MLOAD
+CMD_P:      XOR     A
+            JR      CMD_PL
+CMD_O:      LD      A,1
+CMD_PL:     LD      (LOOPF),A
+            CALL    PLAY
+            JR      MENU
+
+;----------------------------------------------------------
+; 画面をクリアして タイトルと曲名を表示
+;----------------------------------------------------------
+HEADER:     LD      HL,HDRTXT
+            CALL    CSRPRT
+            JR      SHOWSONG
+
+; CG の表示 / 非表示
+;   V0.33B の画像は 3 面がそれぞれ別の絵 (アニメのコマ) なので、止まっている時は GRAM1 だけ出す
+;   (V1.0CG の画像は 3 面で 1 枚のカラー絵なので 07H。画像を替えた時はここを合わせる)
+CGON:       LD      A,(GRAMF)
+            OR      A
+            RET     Z
+            LD      A,CGSTILL
+            OUT     (0F6H),A
+            RET
+CGOFF:      XOR     A
+            OUT     (0F6H),A
+            RET
+
+;----------------------------------------------------------
+; 曲名を表示 (曲が無ければ "(NONE)")
+;----------------------------------------------------------
+SHOWSONG:   CALL    CHKSONG
+            LD      HL,TXTNONE
+            JP      NZ,PRSTR
+            LD      HL,SONGTOP+4
+            LD      B,16
+SS1:        LD      A,(HL)
+            OR      A
+            RET     Z
+            CALL    PRNTA
+            INC     HL
+            DJNZ    SS1
+            RET
+
+; 曲データがあれば Z
+CHKSONG:    LD      HL,SONGTOP
+            LD      A,(HL)
+            CP      50H             ; 'P'
+            RET     NZ
+            INC     HL
+            LD      A,(HL)
+            CP      4DH             ; 'M'
+            RET     NZ
+            INC     HL
+            LD      A,(HL)
+            CP      4DH             ; 'M'
+            RET
+
+;----------------------------------------------------------
+; 演奏  (LOOPF = 1 ならくり返し。Q で止める)
+;----------------------------------------------------------
+PLAY:       CALL    CHKSONG
+            RET     NZ
+            CALL    HEADER          ; メニューは消して タイトル・曲名・PLAYING だけ
+            LD      HL,PLAYTXT
+            CALL    PRSTR
+PLAY0:      CALL    SENDSPD         ; テンポ (T で変えた BPM)
+            LD      A,1             ; 最初の合図で 0 コマ目 (拍の頭に合わせる)
+            LD      (ANIMT),A
+            LD      HL,0            ; コマを数え直す
+            LD      (FRAMEN),HL
+            LD      HL,SONGTOP+20   ; 基板に最初のテンポを設定
+PCMD:       LD      A,(HL)
+            OR      A
+            JR      Z,PST
+            OUT     (9EH),A
+            INC     HL
+            JR      PCMD
+PST:        LD      A,0F9H          ; 全消音
+            OUT     (9FH),A
+FLUSH:      IN      A,(9EH)         ; 溜まっている合図を捨てる
+            RRCA
+            JR      C,FLUSH
+FIRST:      CALL    QKEY            ; 最初の合図を待ってから始める
+            JP      Z,PSTOP         ;  (外部クロックの時は クロックが来るまで待つ)
+            IN      A,(9EH)
+            RRCA
+            JR      NC,FIRST
+            LD      A,(SONGTOP+3)
+            CP      04H
+            JP      Z,PLAY4
+            LD      HL,SONGDATA
+
+PLOOP:      LD      A,(HL)          ; 待ち
+            INC     HL
+            CP      0FFH
+            JR      Z,PEND
+            LD      E,A
+            LD      D,0
+            BIT     7,A
+            JR      Z,PWAIT
+            AND     7FH
+            LD      D,A
+            LD      E,(HL)
+            INC     HL
+PWAIT:      LD      A,D
+            OR      E
+            JR      Z,PSEND
+PW1:        CALL    QKEY            ; Q で止める
+            JR      Z,PSTOP
+            IN      A,(9EH)         ; 合図が来るまで待つ
+            RRCA
+            JR      NC,PW1
+            LD      A,(ANIMT)       ; 合図 24 回 (1/4 拍) で 1 コマ
+            DEC     A
+            JR      NZ,PW2
+            CALL    ANIMSTEP
+            LD      A,FRAMET
+PW2:        LD      (ANIMT),A
+            DEC     DE
+            JR      PWAIT
+
+PSEND:      LD      A,(HL)          ; バイト数
+            INC     HL
+            OR      A
+            JR      Z,PLOOP
+            JP      P,PS0
+            AND     7FH             ; 81-8FH: 基板へのコマンド (テンポの変化)
+            LD      B,A
+PSC:        LD      A,(HL)
+            OUT     (9EH),A
+            INC     HL
+            DJNZ    PSC
+            JR      PLOOP
+PS0:        LD      B,A
+PS1:        IN      A,(9FH)         ; 基板の空きが 64 バイト以上になるまで待つ
+            RRCA
+            JR      NC,PS1
+PS2:        LD      A,(HL)
+            OUT     (9FH),A
+            INC     HL
+            DJNZ    PS2
+            JR      PLOOP
+
+PEND:       LD      A,(LOOPF)
+            OR      A
+            JP      NZ,PLAY0
+PSTOP:      LD      A,0F9H          ; 全消音
+            OUT     (9FH),A
+PSTOP1:     CALL    QKEY            ; Q を離すまで待つ
+            JR      Z,PSTOP1
+            RET
+
+;---- 04H の形 ----
+PLAY4:      LD      HL,SONGTOP+52
+P4LOOP:     LD      A,(HL)
+            INC     HL
+            CP      0D0H
+            JR      C,P4OUT         ; 00-CFH: MIDI
+            CP      0E0H
+            JR      C,P4WAIT        ; D0-DFH: 待ち
+            CP      0F4H
+            JR      Z,P4CMD         ; F4H: 基板へのコマンド
+            CP      0FFH
+            JR      Z,PEND          ; FFH: 終わり
+P4OUT:      LD      C,A
+P4O1:       IN      A,(9FH)         ; 基板の空きが 64 バイト以上になるまで待つ
+            RRCA
+            JR      NC,P4O1
+            LD      A,C
+            OUT     (9FH),A
+            JR      P4LOOP
+P4CMD:      LD      B,(HL)
+            INC     HL
+P4C1:       LD      A,(HL)
+            OUT     (9EH),A
+            INC     HL
+            DJNZ    P4C1
+            JR      P4LOOP
+P4WAIT:     AND     0FH
+            CP      0FH
+            JR      Z,P4W16
+            PUSH    HL
+            LD      HL,SONGTOP+36   ; 待ちの表 (2024H-2033H。L に足しても桁上がりしない)
+            ADD     A,L
+            LD      L,A
+            LD      E,(HL)
+            LD      D,0
+            POP     HL
+            JR      P4W1
+P4W16:      LD      E,(HL)
+            INC     HL
+            LD      D,(HL)
+            INC     HL
+P4W1:       LD      A,D
+            OR      E
+            JR      Z,P4LOOP
+P4W2:       CALL    QKEY            ; Q で止める
+            JR      Z,PSTOP
+            IN      A,(9EH)         ; 合図が来るまで待つ
+            RRCA
+            JR      NC,P4W2
+            LD      A,(ANIMT)       ; 合図 24 回 (1/4 拍) で 1 コマ
+            DEC     A
+            JR      NZ,P4W3
+            CALL    ANIMSTEP
+            LD      A,FRAMET
+P4W3:       LD      (ANIMT),A
+            DEC     DE
+            JR      P4W1
+
+; Q を押していれば Z  (キーストローブ 6, V0.33B の TIMING と同じ)
+QKEY:       IN      A,(0E8H)
+            AND     0F0H
+            OR      06H
+            OUT     (0E8H),A
+            IN      A,(0EAH)
+            CP      0FDH
+            RET
+
+;----------------------------------------------------------
+; 1/4 拍ごとに呼ばれる。ノートがある範囲 (曲データ +32 / +34) だけ CG を動かす
+;----------------------------------------------------------
+ANIMSTEP:   PUSH    HL
+            PUSH    DE
+            LD      HL,(FRAMEN)
+            INC     HL
+            LD      (FRAMEN),HL
+            DEC     HL              ; HL = 今のコマ (曲の頭から 1/4 拍ごと)
+            LD      A,L
+            LD      (ANIMK),A
+            LD      DE,(SONGTOP+32) ; 動かし始めるコマ
+            OR      A
+            SBC     HL,DE
+            JR      C,AS9           ; まだ最初のノートの前
+            ADD     HL,DE
+            LD      DE,(SONGTOP+34) ; 止めるコマ
+            LD      A,D
+            OR      E
+            JR      Z,AS1           ; 0 = 止めない
+            OR      A
+            SBC     HL,DE
+            JR      NC,AS9          ; 最後のノートの後
+AS1:        LD      A,(ANIMK)
+            CALL    BOCHI
+AS9:        POP     DE
+            POP     HL
+            RET
+
+;----------------------------------------------------------
+; GRAM のアニメーション (1/4 拍ごとに呼ばれる。A = コマ番号の下位)
+;   拍の頭から GRAM3 -> GRAM2 -> GRAM1 -> GRAM2 (コマ番号で決めるので拍とずれない)
+;----------------------------------------------------------
+BOCHI:      LD      E,A
+            LD      A,(GRAMF)
+            OR      A
+            RET     Z
+            LD      A,E
+            AND     03H
+            LD      HL,ANIMTBL
+            ADD     A,L
+            LD      L,A
+            JR      NC,BO1
+            INC     H
+BO1:        LD      A,(HL)
+            OUT     (0F6H),A        ; 表示する GRAM の面
+            RET
+ANIMTBL:    DB      04H,02H,01H,02H     ; GRAM3, GRAM2, GRAM1, GRAM2
+
+;----------------------------------------------------------
+; 画像を GRAM へ展開 (V0.33B の MEM2GRAM と同じ。最初の 1 回だけ)
+;   2000H-5FFFH -> GRAM I1 / 6000H-9FFFH -> GRAM I2 / A000H-DFFFH -> GRAM I3
+;   GRAMF = 0 (画像なしで作った時) は何もしない
+;----------------------------------------------------------
+MEM2GRAM:   LD      A,(GRAMF)
+            OR      A
+            RET     Z
+            LD      A,(GRAMOK)
+            OR      A
+            RET     NZ
+            CALL    GRAMON
+            LD      A,01H           ; GRAPH I1
+            OUT     (0F7H),A
+            LD      HL,2000H
+            LD      DE,0C000H
+            LD      BC,4000H
+            LDIR
+            LD      A,02H           ; GRAPH I2
+            OUT     (0F7H),A
+            LD      HL,6000H
+            LD      DE,0C000H
+            LD      BC,4000H
+            LDIR
+            CALL    GRAMOFF
+            LD      HL,0A000H       ; GRAM と重なる所のデータを 6000H へ移す
+            LD      DE,6000H
+            LD      BC,4000H
+            LDIR
+            CALL    GRAMON
+            LD      A,03H           ; GRAPH I3
+            OUT     (0F7H),A
+            LD      HL,6000H
+            LD      DE,0C000H
+            LD      BC,4000H
+            LDIR
+            CALL    GRAMOFF
+            LD      A,1
+            LD      (GRAMOK),A
+            RET
+
+GRAMON:     IN      A,(0E8H)
+            SET     7,A             ; VRAM ON
+            RES     6,A             ; グラフィックアクセス
+            OUT     (0E8H),A
+            RET
+GRAMOFF:    IN      A,(0E8H)
+            RES     7,A             ; VRAM OFF
+            SET     6,A             ; キャラクタアクセス
+            OUT     (0E8H),A
+            RET
+
+;----------------------------------------------------------
+; 表示 (V0.33B から)
+;----------------------------------------------------------
+; (HL) = カーソル X,Y の後に 00H まで表示
+CSRPRT:     LD      E,(HL)
+            INC     HL
+            LD      D,(HL)
+            INC     HL
+            LD      (CSRXY),DE
+; (HL) から 00H まで表示
+PRSTR:      LD      A,(HL)
+            INC     HL
+            AND     A
+            RET     Z
+            CALL    PRNTA
+            JR      PRSTR
+
+PRNTA:      PUSH    AF
+            PUSH    HL
+            PUSH    BC
+            PUSH    DE
+            CALL    PRNT
+            POP     DE
+            POP     BC
+            POP     HL
+            POP     AF
+            RET
+
+; キー入力 (カーソル点滅)。A = キー
+INPUT:      PUSH    HL
+            PUSH    BC
+            PUSH    DE
+            CALL    POINT
+            LD      (0003H),HL
+            CALL    0C3EH
+            LD      (000DH),A
+            LD      (000EH),A
+IN1:        LD      HL,(0003H)
+            LD      A,(000EH)
+            CP      01FH
+            JR      NZ,IN3
+            LD      A,(000DH)
+IN2:        LD      (000EH),A
+            CALL    0C50H
+            JR      IN4
+IN3:        LD      A,01FH
+            JR      IN2
+IN4:        LD      B,40H
+IN5:        PUSH    BC
+            CALL    090FH
+            CP      01EH
+            POP     BC
+            JR      NZ,IN6
+            DJNZ    IN5
+            JR      IN1
+IN6:        PUSH    AF
+            LD      HL,(0003H)
+            LD      A,(000DH)
+            CALL    0C50H
+            POP     AF
+            POP     DE
+            POP     BC
+            POP     HL
+            RET
+
+;---- T: テンポを BPM で入力 (20-400。数字と CR だけ。空か 0 = 曲のまま。範囲外は取り消し) ----
+CMD_T:      LD      HL,TEMPTXT
+            CALL    PRSTR
+            LD      HL,0            ; 入力した数
+            LD      DE,NEWTXT       ; 入力した文字
+            LD      B,0             ; 桁数
+CT1:        CALL    INPUT
+            CP      0DH
+            JR      Z,CT3
+            CP      30H             ; '0'
+            JR      C,CT1
+            CP      3AH             ; '9'+1
+            JR      NC,CT1
+            LD      C,A
+            LD      A,B
+            CP      3               ; 3 桁まで
+            JR      NC,CT1
+            LD      A,C
+            CALL    PRNTA
+            LD      (DE),A
+            INC     DE
+            INC     B
+            PUSH    DE              ; HL = HL * 10 + 数字
+            ADD     HL,HL
+            LD      D,H
+            LD      E,L
+            ADD     HL,HL
+            ADD     HL,HL
+            ADD     HL,DE
+            LD      A,C
+            SUB     30H
+            LD      E,A
+            LD      D,0
+            ADD     HL,DE
+            POP     DE
+            JR      CT1
+CT3:        XOR     A
+            LD      (DE),A
+            LD      A,H             ; 空か 0 なら曲のテンポに戻す
+            OR      L
+            JR      Z,CT4
+            LD      DE,20           ; 20 未満は取り消し
+            OR      A
+            SBC     HL,DE
+            ADD     HL,DE
+            JP      C,MENU
+            LD      DE,401          ; 400 より大きいのは取り消し
+            OR      A
+            SBC     HL,DE
+            JP      NC,MENU
+            LD      HL,NEWTXT
+            LD      DE,SPDTXT
+            LD      BC,4
+            LDIR
+            CALL    SENDSPD
+            JP      MENU
+CT4:        LD      (SPDTXT),A      ; A = 0
+            CALL    SENDSPD
+            JP      MENU
+
+; 基板にテンポを送る  "S<BPM>/<曲の BPM>",CR  (BPM が空 = 曲のまま)
+SENDSPD:    LD      A,53H           ; 'S'
+            OUT     (9EH),A
+            LD      HL,SPDTXT
+SSP1:       LD      A,(HL)
+            OR      A
+            JR      Z,SSP2
+            OUT     (9EH),A
+            INC     HL
+            JR      SSP1
+SSP2:       CALL    CHKSONG         ; 曲のテンポ (+28) があれば "/<BPM>" を付ける (倍率の基準)
+            JR      NZ,SSP4
+            LD      A,(SONGTOP+28)
+            CP      30H
+            JR      C,SSP4
+            CP      3AH
+            JR      NC,SSP4
+            LD      A,2FH           ; '/'
+            OUT     (9EH),A
+            LD      HL,SONGTOP+28
+SSP3:       LD      A,(HL)
+            OR      A
+            JR      Z,SSP4
+            OUT     (9EH),A
+            INC     HL
+            JR      SSP3
+SSP4:       LD      A,0DH
+            OUT     (9EH),A
+            RET
+
+
+;----------------------------------------------------------
+; 文字
+;----------------------------------------------------------
+HDRTXT:     DB      00H,00H         ; カーソル 0,0
+            DB      06H             ; 画面クリア
+            DB      "*** MZ-POKEMIKU PMM PLAYER Ver0.2 ***",0DH
+            DB      "SONG: ",00H
+; 文字は 7 行目まで (その下は CG)。左端の短い文字だけ
+MENUTXT:    DB      0DH
+            DB      "T:TEMPO ",00H
+MENUTXT2:   DB      0DH
+            DB      "P:PLAY",0DH
+            DB      "O:LOOP PLAY",0DH
+            DB      "L:LOAD",0DH
+            DB      "?",00H
+TEMPTXT:    DB      0DH,"BPM(0=SONG)? ",00H
+TXTSONG:    DB      "SONG",00H
+TXTBPM:     DB      " BPM",00H
+TXTNONE:    DB      "(NONE)",00H
+PLAYTXT:    DB      0DH
+            DB      "PLAYING ... Q:STOP",00H
+
+SPDTXT:     DB      0,0,0,0         ; テンポ (BPM の文字。空 = 曲のまま)
+NEWTXT:     DB      0,0,0,0
+LOOPF:      DB      0
+ANIMT:      DB      0               ; 次のコマまでの合図の数
+ANIMK:      DB      0               ; 今のコマ番号の下位
+FRAMEN:     DW      0               ; 演奏を始めてからのコマの数
+GRAMOK:     DB      0               ; 1 = GRAM へ展開済み
+GRAMF:      DB      1               ; 1 = 画像あり (build_pmm_ipl.py が書き換える)
+PMMEND:
