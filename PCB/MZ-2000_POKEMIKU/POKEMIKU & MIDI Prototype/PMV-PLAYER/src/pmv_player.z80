@@ -1,0 +1,899 @@
+;==========================================================
+; pmv_player.z80  -  MZ-POKEMIKU  PMV PLAYER Ver 0.1
+;                                          作成日: 2026-12-22
+;                                          更新日: 2026-12-23
+;
+;   V0.1  - EMM の映像と曲を同時に再生 (P / O / V)
+;         - EMM から 512 バイトずつメインメモリに読み、合計と番号を確かめてから使う。
+;           違っていれば その 512 バイトを読み直す (RETRY は読み直した時だけ表示)
+;
+;   EMM (NiseRamFile 基板の EMM1 と 32 個のスロット) に入れた
+;   「映像 + PMM の曲」を MZ-2000 で同時に再生する
+;
+;   モニタ MZ-1Z001M の L で読み込むと 12A0H から実行される
+;     12A0H-1FFFH : このプログラムとスタック (2000H から下へ)
+;     2000H-21FFH : EMM から読んだ 512 バイト
+;     C000H-FFFFH : 再生中は GRAM
+;   文字入力・表示・Q キーの部分は pmm_main.z80 (PMM PLAYER Ver 0.2) から
+;
+;   データ (EMM スロット 0 の先頭から。512 バイトずつの かたまり。1 スロットに 640 個)
+;     かたまりの +509 = 番号 ((スロットの中の順番 + スロット番号 * 37) の下位 8 ビット)
+;               +510 = 偶数番地の 256 バイトを全部足すと下位 8 ビットが 0 になる値
+;               +511 = 奇数番地の 256 バイトを全部足すと下位 8 ビットが 0 になる値
+;     最初のかたまりの先頭 64 バイト
+;       +0  "PMV",03H
+;       +4  曲名 16 バイト (00H で終わる)
+;       +20 最初の合図の間隔 (2 バイト。マイクロ秒 / 2。V の時だけ使う)
+;       +32 基板へ最初に送るコマンド (9EH へ。00H で終わる)
+;       +64 から 命令の列。1 バイト目で見分ける (命令は かたまりをまたがない)
+;       01-7FH      skip データ   COPY : 書く位置を skip 進め、データを 1-127 バイト書く
+;       80-FCH 偶数 skip 値       FILL : 同じ値を (63 - (下 7 ビット / 2)) バイト書く
+;       81H                       END  : 終わり
+;       83H  n                    WAIT : 合図を n 回待つ
+;       85H  n skip データ        LCOPY: n*16 バイト書く
+;       87H  n 値 skip            BFILL: 同じ値を n*16 バイト書く
+;       89H  n データ             MIDI : 9FH へ n バイト (1-64)
+;       8BH  n データ             CMD  : 9EH へ n バイト (テンポの変化など)
+;       8DH  下 上                ADR  : 書く位置
+;       8FH  面                   PLANE: 書く GRAM の面 (F7H)
+;       91H  面                   SHOW : 見せる GRAM の面 (F6H)
+;       93H                       BLOCK: 次の かたまりを読む (スロットの終わりなら次のスロットへ)
+;       95H  下 上                TEMPO: 合図の間隔 (V の時だけ使う)
+;       97H  値                   PAL  : NiseRamFile の VGA の色 (69H)
+;
+;   アセンブラ: AILZ80ASM / z80asm
+;==========================================================
+
+PRNT:       EQU     08C6H           ; A を 1 文字表示
+POINT:      EQU     0C29H           ; HL <- カーソル位置の VRAM アドレス
+MONITOR:    EQU     00B1H           ; モニタに戻る
+CSRXY:      EQU     11D1H           ; カーソル位置
+EMMD:       EQU     0A7H            ; EMM1 のデータ
+STACK:      EQU     2000H
+BUF:        EQU     2000H           ; EMM から読んだ 512 バイト (256 の倍数の番地に置く)
+
+            ORG     12A0H
+
+START:      LD      SP,STACK
+            LD      A,0F9H          ; 全消音
+            OUT     (9FH),A
+MENU:       LD      SP,STACK
+            LD      HL,HDRTXT
+            CALL    CSRPRT
+            CALL    OPENEMM         ; スロット 0 の先頭 32 バイトを読む
+            LD      HL,TXTNONE
+            JR      NZ,ME1
+            LD      HL,BUF+4
+ME1:        CALL    PRSTR
+            LD      A,(RETRY)       ; 読み直した時だけ 回数と最初の場所 (スロット-かたまり) を出す
+            LD      HL,RETRY+1
+            OR      (HL)
+            JR      Z,ME2
+            LD      HL,RETXT
+            CALL    PRSTR
+            LD      A,(RETRY+1)
+            CALL    PRHEX
+            LD      A,(RETRY)
+            CALL    PRHEX
+            LD      A,20H
+            CALL    PRNTA
+            LD      A,(BADS)
+            CALL    PRHEX
+            LD      A,2DH
+            CALL    PRNTA
+            LD      A,(BADB+1)
+            CALL    PRHEX
+            LD      A,(BADB)
+            CALL    PRHEX
+ME2:        LD      HL,ERRF         ; 何度読んでも駄目だった時
+            LD      A,(HL)
+            OR      A
+            LD      HL,TXERR
+            CALL    NZ,PRSTR
+            LD      HL,MENUTXT
+            CALL    PRSTR
+MENU2:      CALL    INPUT
+            LD      HL,0            ; H = LOOPF, L = VMODE
+            CP      50H             ; P:PLAY
+            JR      Z,GO
+            INC     H
+            CP      4FH             ; O:LOOP PLAY
+            JR      Z,GO
+            LD      HL,0001H
+            CP      56H             ; V:VIDEO ONLY
+            JR      Z,GO
+            CP      4DH             ; M:MONITOR
+            JR      NZ,MENU2
+            JP      MONITOR
+GO:         LD      A,H
+            LD      (LOOPF),A
+            LD      A,L
+            LD      (VMODE),A
+            CALL    OPENEMM
+            JP      NZ,MENU
+            LD      A,06H           ; 画面の文字を消す
+            CALL    PRNTA
+            JP      PLAY
+
+;----------------------------------------------------------
+; 次の かたまり (512 バイト) を BUF に読む。DE は変えない
+;   戻り: HL = BUF、Z = 正しく読めた。違っていれば 255 回まで読み直す
+;----------------------------------------------------------
+GETBLK:     PUSH    DE
+            LD      A,(BLKA+1)
+            CP      05H             ; 320KB = 0500H * 256 まで来たら 次のスロット
+            JR      NZ,GB1
+            LD      A,(SLOTN)
+            INC     A
+            CALL    SLOTA
+GB1:        XOR     A
+            LD      (TRY),A
+GB2:        XOR     A
+            OUT     (0A4H),A
+            LD      HL,(BLKA)
+            LD      A,L
+            OUT     (0A5H),A
+            LD      A,H
+            OUT     (0A6H),A
+            LD      HL,BUF
+            LD      BC,00A7H
+            CALL    RD256
+            CALL    RD256
+            LD      HL,BUF          ; 偶数番地の合計
+            CALL    SUM512
+            JR      NZ,GBNG
+            LD      HL,BUF+1        ; 奇数番地の合計
+            CALL    SUM512
+            JR      NZ,GBNG
+            LD      A,(BUF+509)     ; 番号
+            LD      HL,BLKN
+            CP      (HL)
+            JR      NZ,GBNG
+            INC     (HL)
+            LD      HL,(BLKA)
+            INC     HL
+            INC     HL
+            LD      (BLKA),HL
+            LD      HL,BUF
+            XOR     A
+            POP     DE
+            RET
+GBNG:       LD      HL,(RETRY)
+            LD      A,H
+            OR      L
+            JR      NZ,GB3
+            LD      A,(SLOTN)       ; 最初の場所を控える
+            LD      (BADS),A
+            LD      DE,(BLKA)
+            LD      (BADB),DE
+GB3:        INC     HL
+            LD      (RETRY),HL
+            LD      HL,TRY
+            INC     (HL)
+            LD      A,(HL)
+            INC     A
+            JR      NZ,GB2
+            INC     A               ; NZ
+            POP     DE
+            RET
+
+RD256:
+            INI
+            INI
+            INI
+            INI
+            INI
+            INI
+            INI
+            INI
+            INI
+            INI
+            INI
+            INI
+            INI
+            INI
+            INI
+            INI
+            JP      NZ,RD256
+            RET
+
+SUM512:     XOR     A               ; HL から 1 つおきに 256 個足す。0 なら Z
+            LD      B,8
+            CALL    SUM256
+            INC     H
+            LD      B,8
+            CALL    SUM256
+            OR      A
+            RET
+SUM256:
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            DJNZ    SUM256
+            RET
+
+; スロット A を EMM1 に読み込み、その先頭からにする
+SLOTA:      LD      (SLOTN),A
+            OUT     (8CH),A         ; 読み込みが終わるまで基板が WAIT をかける
+            LD      B,A             ; BLKN = 番号の初めの値 = スロット番号 * 37
+            INC     B
+            LD      A,0-37
+SA1:        ADD     A,37
+            DJNZ    SA1
+            LD      (BLKN),A
+            LD      HL,0
+            LD      (BLKA),HL
+            LD      B,0             ; 約 1ms 待つ
+SA2:        NOP
+            DJNZ    SA2
+            RET
+
+; スロット 0 の最初の かたまりを読む。PMV のデータなら Z
+OPENEMM:    LD      HL,(RETRY)      ; データが無い時に RETRY を増やさない
+            PUSH    HL
+            XOR     A
+            CALL    SLOTA
+            CALL    GETBLK
+            POP     DE
+            JR      Z,OE1
+            LD      (RETRY),DE
+            RET
+OE1:        LD      DE,IDTXT
+            LD      B,4
+OE2:        LD      A,(DE)
+            CP      (HL)
+            RET     NZ
+            INC     HL
+            INC     DE
+            DJNZ    OE2
+            RET
+
+;----------------------------------------------------------
+; 再生
+;----------------------------------------------------------
+PLAY:       DI
+            LD      SP,STACK
+            LD      HL,0
+            LD      (LATE),HL
+            LD      (RETRY),HL
+            XOR     A
+            LD      (ERRF),A
+PLAY0:      XOR     A
+            OUT     (0F6H),A        ; GRAM を見せない
+            CALL    GRAMON
+            LD      A,03H           ; GRAM 3 面を消す
+PL1:        OUT     (0F7H),A
+            LD      HL,0C000H
+            LD      DE,0C001H
+            LD      BC,3FFFH
+            LD      (HL),00H
+            LDIR
+            DEC     A
+            JR      NZ,PL1
+            CALL    OPENEMM
+            LD      A,(VMODE)
+            OR      A
+            JR      NZ,PLV
+;---- ポケミク基板の合図で進める ----
+            LD      HL,TICKB
+            LD      (TICK+1),HL
+            LD      HL,BUF+32
+PL2:        LD      A,(HL)          ; 最初のテンポ
+            INC     HL
+            OR      A
+            JR      Z,PL3
+            OUT     (9EH),A
+            JR      PL2
+PL3:        LD      A,0F9H          ; 全消音 (演奏開始の目印)
+            OUT     (9FH),A
+PL4:        CALL    QKEY            ; (ポケミク基板が無い時は Q で抜ける)
+            JP      Z,STOP
+            IN      A,(9EH)         ; 溜まっている合図を捨てる
+            RRCA
+            JR      C,PL4
+            JR      PL5
+;---- 基板なし (V)。8253 の 31.25kHz を数えて進める ----
+PLV:        LD      HL,TICKV
+            LD      (TICK+1),HL
+            LD      HL,(BUF+20)
+            LD      (PERIOD),HL
+            LD      A,34H           ; 8253 #0 モード 2、65536 から数え下げ
+            OUT     (0E7H),A
+            XOR     A
+            OUT     (0E4H),A
+            OUT     (0E4H),A
+            LD      H,A
+            LD      L,A
+            LD      (ACC),HL
+            LD      (LASTC),HL
+PL5:
+PL6:        CALL    QKEY            ; 最初の合図を待つ
+            JP      Z,STOP
+            CALL    TICK
+            JR      NC,PL6
+            LD      HL,BUF+64
+            LD      DE,0C000H
+
+;---- 命令を 1 つ読む (HL = データ、DE = 書く位置) ----
+NEXT:       LD      A,(HL)
+            INC     HL
+            OR      A
+            JP      M,NOTCOPY
+            LD      C,A             ; COPY
+            LD      B,0
+            LD      A,(HL)
+            INC     HL
+            ADD     A,E
+            LD      E,A
+            JR      NC,NX1
+            INC     D
+NX1:        LDIR
+            JP      NEXT
+
+NOTCOPY:    RRCA
+            JP      C,CTRL
+            RLCA                    ; FILL
+            AND     7FH
+            LD      (FILLJ+1),A
+            LD      A,(HL)
+            INC     HL
+            ADD     A,E
+            LD      E,A
+            JR      NC,NX2
+            INC     D
+NX2:        LD      A,(HL)
+            INC     HL
+FILLJ:      JR      FILL63          ; 飛ぶ量を上で書き換える
+FILL63:
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            LD      (DE),A
+            INC     DE
+            JP      NEXT
+
+CTRL:       ADD     A,A             ; 80H + 番号 * 2
+            LD      C,A
+            LD      B,CTRLTBL/256
+            LD      A,(BC)
+            LD      (CTRLJ+1),A
+            INC     C
+            LD      A,(BC)
+            LD      (CTRLJ+2),A
+CTRLJ:      JP      NEXT            ; 飛び先を上で書き換える
+
+; WAIT n : 合図を n 回待つ
+C_WAIT:     LD      B,(HL)
+            INC     HL
+            CALL    TICK            ; 来た時にもう合図が溜まっている = 間に合っていない
+            JR      NC,CW1
+            PUSH    HL
+            LD      HL,(LATE)
+            INC     HL
+            LD      (LATE),HL
+            POP     HL
+            JR      CW2
+CW1:        CALL    QKEY
+            JP      Z,STOP
+            CALL    TICK
+            JR      NC,CW1
+CW2:        DJNZ    CW1
+            JP      NEXT
+
+; LCOPY n skip データ (n = 1-15)
+C_LCOPY:    LD      A,(HL)
+            INC     HL
+            RLCA
+            RLCA
+            RLCA
+            RLCA
+            LD      C,A
+            LD      B,0
+            LD      A,(HL)
+            INC     HL
+            ADD     A,E
+            LD      E,A
+            JR      NC,CL1
+            INC     D
+CL1:
+            LDI
+            LDI
+            LDI
+            LDI
+            LDI
+            LDI
+            LDI
+            LDI
+            LDI
+            LDI
+            LDI
+            LDI
+            LDI
+            LDI
+            LDI
+            LDI
+            JP      PE,CL1
+            JP      NEXT
+
+; BFILL n 値 skip  (後ろから PUSH で書く。割り込みは禁止してある)
+C_BFILL:    LD      A,(HL)
+            INC     HL
+            LD      (BFN),A
+            LD      C,(HL)
+            LD      B,C
+            INC     HL
+            LD      A,(HL)
+            INC     HL
+            ADD     A,E
+            LD      E,A
+            JR      NC,CB1
+            INC     D
+CB1:        PUSH    HL
+            LD      A,(BFN)         ; HL = DE + n * 16
+            RLCA
+            RLCA
+            RLCA
+            RLCA
+            LD      L,A
+            AND     0FH
+            LD      H,A
+            LD      A,L
+            AND     0F0H
+            LD      L,A
+            ADD     HL,DE
+            LD      D,H
+            LD      E,L
+            LD      (SPSAVE),SP
+            LD      SP,HL
+            LD      A,(BFN)
+CB2:
+            PUSH    BC
+            PUSH    BC
+            PUSH    BC
+            PUSH    BC
+            PUSH    BC
+            PUSH    BC
+            PUSH    BC
+            PUSH    BC
+            DEC     A
+            JP      NZ,CB2
+            LD      SP,(SPSAVE)
+            POP     HL
+            JP      NEXT
+
+; MIDI n データ
+C_MIDI:     LD      B,(HL)
+            INC     HL
+            LD      A,(VMODE)
+            OR      A
+            JR      NZ,CDISC
+CM1:        IN      A,(9FH)         ; 基板の空きが 64 バイト以上になるまで待つ
+            RRCA
+            JR      NC,CM3
+CM2:        LD      A,(HL)
+            INC     HL
+            OUT     (9FH),A
+            DJNZ    CM2
+            JP      NEXT
+CM3:        CALL    QKEY
+            JP      Z,STOP
+            JR      CM1
+CDISC:      INC     HL              ; V の時は読み捨てる
+            DJNZ    CDISC
+            JP      NEXT
+
+; CMD n データ
+C_CMD:      LD      B,(HL)
+            INC     HL
+            LD      A,(VMODE)
+            OR      A
+            JR      NZ,CDISC
+CC1:        LD      A,(HL)
+            INC     HL
+            OUT     (9EH),A
+            DJNZ    CC1
+            JP      NEXT
+
+C_ADR:      LD      E,(HL)
+            INC     HL
+            LD      D,(HL)
+            INC     HL
+            JP      NEXT
+
+C_PLANE:    LD      A,(HL)
+            INC     HL
+            OUT     (0F7H),A
+            JP      NEXT
+
+C_SHOW:     LD      A,(HL)
+            INC     HL
+            OUT     (0F6H),A
+            JP      NEXT
+
+C_BLOCK:    CALL    GETBLK
+            JP      Z,NEXT
+            LD      A,1             ; 何度読んでも駄目
+            LD      (ERRF),A
+            JP      STOP
+
+C_TEMPO:    LD      C,(HL)
+            INC     HL
+            LD      B,(HL)
+            INC     HL
+            LD      (PERIOD),BC
+            JP      NEXT
+
+C_PAL:      LD      A,(HL)
+            INC     HL
+            OUT     (69H),A
+            LD      A,1
+            LD      (PALF),A
+            JP      NEXT
+
+C_END:      LD      A,(LOOPF)
+            OR      A
+            JP      NZ,PLAY0
+STOP:       LD      SP,STACK
+            LD      A,(VMODE)
+            OR      A
+            JR      NZ,ST1
+            LD      A,0F9H          ; 全消音 (演奏終わりの目印)
+            OUT     (9FH),A
+ST1:        XOR     A
+            OUT     (0F6H),A
+            CALL    GRAMOFF
+            LD      A,(PALF)        ; VGA の色を元に戻す
+            OR      A
+            JR      Z,ST2
+            LD      A,11H
+            OUT     (69H),A
+            LD      A,22H
+            OUT     (69H),A
+            XOR     A
+            LD      (PALF),A
+ST2:        CALL    QKEY            ; Q を離すまで待つ
+            JR      Z,ST2
+            EI
+            JP      MENU
+
+;----------------------------------------------------------
+; 合図が来ていれば C フラグ = 1 (HL, DE, BC は変えない)
+;----------------------------------------------------------
+TICK:       JP      TICKB           ; TICKB か TICKV に書き換える
+TICKB:      IN      A,(9EH)
+            RRCA
+            RET
+
+TICKV:      PUSH    HL
+            PUSH    DE
+            XOR     A               ; 8253 #0 の今の値
+            OUT     (0E7H),A
+            IN      A,(0E4H)
+            LD      E,A
+            IN      A,(0E4H)
+            LD      D,A
+            LD      HL,(LASTC)
+            LD      (LASTC),DE
+            OR      A
+            SBC     HL,DE           ; HL = 進んだ数 (1 = 32 マイクロ秒)
+            ADD     HL,HL
+            ADD     HL,HL
+            ADD     HL,HL
+            ADD     HL,HL           ; * 16 (1 = 2 マイクロ秒)
+            LD      DE,(ACC)
+            ADD     HL,DE
+            JR      NC,TV1
+            LD      HL,0FFFFH
+TV1:        LD      DE,(PERIOD)
+            OR      A
+            SBC     HL,DE
+            JR      NC,TV2
+            ADD     HL,DE           ; まだ
+            LD      (ACC),HL
+            POP     DE
+            POP     HL
+            OR      A
+            RET
+TV2:        LD      (ACC),HL
+            POP     DE
+            POP     HL
+            SCF
+            RET
+
+; Q を押していれば Z
+QKEY:       IN      A,(0E8H)
+            AND     0F0H
+            OR      06H
+            OUT     (0E8H),A
+            IN      A,(0EAH)
+            CP      0FDH
+            RET
+
+GRAMON:     IN      A,(0E8H)
+            SET     7,A
+            RES     6,A
+            OUT     (0E8H),A
+            RET
+GRAMOFF:    IN      A,(0E8H)
+            RES     7,A
+            SET     6,A
+            OUT     (0E8H),A
+            RET
+
+;----------------------------------------------------------
+; 表示とキー入力 (pmm_main.z80 から)
+;----------------------------------------------------------
+CSRPRT:     LD      E,(HL)
+            INC     HL
+            LD      D,(HL)
+            INC     HL
+            LD      (CSRXY),DE
+PRSTR:      LD      A,(HL)
+            INC     HL
+            AND     A
+            RET     Z
+            CALL    PRNTA
+            JR      PRSTR
+
+PRHEX:      PUSH    AF
+            RRCA
+            RRCA
+            RRCA
+            RRCA
+            CALL    PRH1
+            POP     AF
+PRH1:       AND     0FH
+            ADD     A,30H
+            CP      3AH
+            JR      C,PRNTA
+            ADD     A,07H
+PRNTA:      PUSH    AF
+            PUSH    HL
+            PUSH    BC
+            PUSH    DE
+            CALL    PRNT
+            POP     DE
+            POP     BC
+            POP     HL
+            POP     AF
+            RET
+
+INPUT:      PUSH    HL
+            PUSH    BC
+            PUSH    DE
+            CALL    POINT
+            LD      (0003H),HL
+            CALL    0C3EH
+            LD      (000DH),A
+            LD      (000EH),A
+IN1:        LD      HL,(0003H)
+            LD      A,(000EH)
+            CP      01FH
+            JR      NZ,IN3
+            LD      A,(000DH)
+IN2:        LD      (000EH),A
+            CALL    0C50H
+            JR      IN4
+IN3:        LD      A,01FH
+            JR      IN2
+IN4:        LD      B,40H
+IN5:        PUSH    BC
+            CALL    090FH
+            CP      01EH
+            POP     BC
+            JR      NZ,IN6
+            DJNZ    IN5
+            JR      IN1
+IN6:        PUSH    AF
+            LD      HL,(0003H)
+            LD      A,(000DH)
+            CALL    0C50H
+            POP     AF
+            POP     DE
+            POP     BC
+            POP     HL
+            RET
+
+IDTXT:      DB      "PMV",03H
+TXERR:      DB      0DH,"EMM READ ERROR",00H
+HDRTXT:     DB      00H,00H,06H
+            DB      "*** MZ-POKEMIKU PMV PLAYER V0.1 ***",0DH
+            DB      "DATA: ",00H
+TXTNONE:    DB      "(NONE)",00H
+RETXT:      DB      0DH,"RETRY: ",00H
+MENUTXT:    DB      0DH,0DH
+            DB      "P:PLAY  (Q:STOP)",0DH
+            DB      "O:LOOP PLAY",0DH
+            DB      "V:VIDEO ONLY",0DH
+            DB      "M:MONITOR",0DH
+            DB      "?",00H
+
+LOOPF:      DB      0
+VMODE:      DB      0
+PALF:       DB      0
+LATE:       DW      0
+RETRY:      DW      0
+BADS:       DB      0
+BADB:       DW      0
+ERRF:       DB      0
+SLOTN:      DB      0
+BLKA:       DW      0               ; 次の かたまりの番地 / 256
+BLKN:       DB      0               ; 次の かたまりの番号
+TRY:        DB      0
+BFN:        DB      0
+SPSAVE:     DW      0
+PERIOD:     DW      0
+ACC:        DW      0
+LASTC:      DW      0
+
+;---- 命令の表 (下位バイトが 80H から始まる所に置く) ----
+            DS      1980H-$
+CTRLTBL:    DW      C_END,C_WAIT,C_LCOPY,C_BFILL,C_MIDI,C_CMD
+            DW      C_ADR,C_PLANE,C_SHOW,C_BLOCK,C_TEMPO,C_PAL
+PROGEND:
