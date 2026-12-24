@@ -29,8 +29,10 @@ SHARP MZ-2000 の実機から ポケット・ミク (NSX-39) を鳴らして、�
 | MZ-2000 | ○ | ○ (GRAM 2 面以上) | ○ (GRAM 2 面以上) |
 | SD カードから `.mzt` を読み込める環境 | ○ | ○ | ○ |
 | ポケミク基板とポケット・ミク | ○ | ○ | - |
-| 偽RAMFILE の基板 (EMM 用) | - | ○ | ○ |
+| 偽RAMFILE の基板 (EMM 用) | 大きい曲だけ | ○ | ○ |
 | 変換に使う Windows パソコン | ○ | ○ | ○ |
+
+「大きい曲」は 55296 バイトを超える曲です。変換した時に自動で決まり、結果の欄に「★ 大きい曲」と出ます。
 
 SD カードの読み込みと偽RAMFILE は、[MZ-2000_SD-NiseRamFile-](https://github.com/yanataka60/MZ-2000_SD-NiseRamFile-) の複合ボード 1 枚で両方使えます。
 
@@ -40,7 +42,7 @@ SD カードの読み込みと偽RAMFILE は、[MZ-2000_SD-NiseRamFile-](https:/
 | ツール | 置き場所 |
 |---|---|
 | `smf2pmm_gui.exe` (MIDI → 曲データ) | [PMM-PLAYER/smf2pmm](PMM-PLAYER/smf2pmm) |
-| `pmv_gui.exe` (動画 + 曲 → 動画データ) | [Releases (PMV-V0.2)](https://github.com/mkomakonkon/MZ-2000/releases/tag/PMV-V0.2) |
+| `pmv_gui.exe` (動画 + 曲 → 動画データ) | [Releases (PMV-V0.3)](https://github.com/mkomakonkon/MZ-2000/releases/tag/PMV-V0.3) |
 
 ## お借りしたもの
 - 偽RAMFILE (原作): しっぽいいんちょさん
