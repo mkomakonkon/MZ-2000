@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-smf2pmm.py  V2  -  MIDI ファイル (SMF) を MZ-2000 で演奏する PMM-曲名.mzt にする
+smf2pmm.py  V3  -  MIDI ファイル (SMF) を MZ-2000 で演奏する PMM-曲名.mzt にする
 
   変更履歴
+    V3  ボーカル (ミク) と伴奏の音量のバランスを変えられるようにした (--vocal)
     V2  ポケミクに無い音色のバンク (124 など) を標準の 0 に直す (楽器が鳴らない曲の対策。--keep-bank で直さない)
         バンクの指定が無いチャンネルにも標準の 0 を入れる (前の曲のバンクが残って鳴らないのを防ぐ)
     V1  最初の公開版
@@ -28,6 +29,8 @@ smf2pmm.py  V2  -  MIDI ファイル (SMF) を MZ-2000 で演奏する PMM-曲�
                   メロディが CH1 なら --miku 1 (CH1 のまま), CH4 なら --miku 4 (CH4 と CH1 を入れ替え)
                   付けない時: SMF の CH1 は空いているチャンネルに移す (ピアノなどがミクにならないように)
                   ポケミク用の歌詞 SysEx (F0 43 79 ...) が入っている SMF はそのまま
+    --vocal 6     ミクの声を 伴奏より 6 dB 大きくする (-6 なら小さくする。既定 0 = MIDI のまま)
+                  まずミクの音量 (CC7) を上げ、最大 (127) で足りない分は ほかの全部のチャンネルを下げる
     --no-bend     ピッチベンドを捨てる (データが小さくなる)
     --no-bend 3,7 そのチャンネルだけピッチベンドを捨てる (ギターソロのベンドは残す時)
     --bend 12     ピッチベンドを 12/96 拍より細かい所だけ間引く (頂点や戻しは残る。数を大きくするほど小さくなる)
@@ -236,6 +239,7 @@ class Packer:
 FIX_BANK = True     # ポケミクに無いバンクを標準に直す  --keep-bank で直さない
 OK_BANK = {0, 64, 126, 127}     # そのまま送るバンク MSB (0 = 標準, 64 = 効果音, 126/127 = ドラム)
 DROP = set()        # 捨てる SMF チャンネル (0-15)  --drop
+VOCAL_DB = 0.0      # ミクを伴奏より何 dB 大きくするか  --vocal
 BEND_STEP = 0       # ピッチベンドを間引く間隔 (4 分音符/96 単位)  --bend
 POLY = {}           # SMF チャンネル (0-15) -> 和音の音の数の上限  --poly
 
@@ -376,6 +380,51 @@ def limit_poly(timed, div):
     return out, len(drop)
 
 
+def vocal_gain(db, vmax):
+    """ミクを伴奏より db 大きくする時の CC7 の倍率 (ミク, ほか)。vmax = 今のミクの CC7 の最大
+       CC7 と音の大きさは 40*log10(CC7/127) dB の関係 (GM の決まり) として計算する"""
+    g = 10 ** (db / 40.0)
+    if db <= 0:
+        return g, 1.0
+    up = max(1.0, min(g, 127.0 / max(vmax, 1)))
+    return up, up / g
+
+
+def balance(outev):
+    """VOCAL_DB に合わせて 全部のチャンネルの CC7 (音量) を変える
+       CC7 の無いチャンネルは 100 とみなし、最初の音の前に入れる
+       (outev, 説明)。ミク (CH1) か伴奏のどちらかが無い時は 何もしない"""
+    is_on = lambda e: not e[3] and e[2][0] & 0xF0 == 0x90 and e[2][2] > 0
+    is_vol = lambda e: not e[3] and e[2][0] & 0xF0 == 0xB0 and e[2][1] == 7
+    first, vol = {}, {}
+    for k, e in enumerate(outev):
+        c = e[2][0] & 0x0F
+        if is_on(e):
+            first.setdefault(c, k)
+        elif is_vol(e):
+            vol.setdefault(c, []).append((k, e[2][2]))
+    if 0 not in first or len(first) < 2:
+        return outev, "!! 音量のバランスは変えていません (ミクの歌と 伴奏の両方がある曲だけ変えられます)"
+    add = {c: k for c, k in first.items() if c not in vol or vol[c][0][0] > k}
+    tops = {c: max([v for _, v in vol.get(c, [])] + ([100] if c in add else [])) for c in first}
+    gv, go = vocal_gain(VOCAL_DB, tops[0])
+    new = lambda c, v: 0 if v == 0 else max(1, min(127, int(round(v * (gv if c == 0 else go)))))
+    ins = {k: c for c, k in add.items()}
+    res = []
+    for k, e in enumerate(outev):
+        if k in ins:
+            c = ins[k]
+            res.append([e[0], e[1] - 0.6, bytes([0xB0 | c, 7, new(c, 100)]), False])
+        if is_vol(e):
+            c = e[2][0] & 0x0F
+            e = [e[0], e[1], bytes([e[2][0], 7, new(c, e[2][2])]), False]
+        res.append(e)
+    info = f"音量: ミクを伴奏より {VOCAL_DB:+g} dB  ミク {tops[0]} -> {new(0, tops[0])}"
+    if go != 1.0:
+        info += "  伴奏 " + " ".join(f"CH{c + 1}:{tops[c]}->{new(c, tops[c])}" for c in sorted(first) if c)
+    return res, info
+
+
 def build(path, miku, no_bend, keep_sysex, lyric=None):
     """時間の単位は 4 分音符の 1/PPQ。テンポは基板へのコマンド (U<マイクロ秒>) で入れる
        lyric = 歌詞の音のリスト (ミク = CH1 のノートオン 1 つに 1 つ)。None なら歌詞を入れない"""
@@ -491,6 +540,9 @@ def build(path, miku, no_bend, keep_sysex, lyric=None):
 
     init_tempo = tempo_at.pop(0, 500000)
     outev.sort(key=lambda e: (e[0], e[1]))
+    if VOCAL_DB:
+        outev, vinfo = balance(outev)
+        note.append(vinfo)
     outev, nthin = thin_bend(outev)
     outev, nsnap = snap_offs(outev)
     if nsnap:
@@ -916,7 +968,9 @@ def main():
         i = args.index("--miku-early"); MIKU_EARLY = int(args[i + 1]); del args[i:i + 2]
     if "--off-snap" in args:
         i = args.index("--off-snap"); OFF_SNAP = int(args[i + 1]); del args[i:i + 2]
-    global FIX_BANK
+    global FIX_BANK, VOCAL_DB
+    if "--vocal" in args:
+        i = args.index("--vocal"); VOCAL_DB = float(args[i + 1]); del args[i:i + 2]
     if "--keep-bank" in args:
         args.remove("--keep-bank"); FIX_BANK = False
     if "--bend" in args:

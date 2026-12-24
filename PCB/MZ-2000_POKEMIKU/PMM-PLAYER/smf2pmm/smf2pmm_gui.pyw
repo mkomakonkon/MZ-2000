@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-smf2pmm_gui.pyw  V2  MIDI → PMM 変換 (smf2pmm.py の画面版)
+smf2pmm_gui.pyw  V3  MIDI → PMM 変換 (smf2pmm.py の画面版)
 
   使い方
     1. MIDI ファイル (.mid) を窓にドラッグ＆ドロップ (または「参照」)
@@ -297,7 +297,7 @@ class App:
         self.root = root
         self.conf = load_conf()
         g = lambda k: self.conf.get(k, DEFAULTS[k])
-        root.title("MIDI → PMM 変換 V2 (MZ-POKEMIKU)")
+        root.title("MIDI → PMM 変換 V3 (MZ-POKEMIKU)")
         root.minsize(1000, 720)
         pad = {"padx": 6, "pady": 3}
 
@@ -333,6 +333,20 @@ class App:
                "ここで選んだ MIDI のチャンネルを CH1 に入れて ミクに歌わせる。\n"
                "インスト (歌なし) の曲は「なし」: MIDI の CH1 は空いている CH に移して楽器で鳴らす")
         Tip(lb, tip); Tip(cb, tip)
+        lb = ttk.Label(mf, text="ミクの音量 (伴奏より)")
+        lb.pack(side="left", padx=(24, 2))
+        self.vocal = tk.IntVar(value=0)             # 曲ごとに覚える
+        sc = tk.Scale(mf, from_=-12, to=18, orient="horizontal", variable=self.vocal, showvalue=False, length=200)
+        sc.pack(side="left")
+        sp = ttk.Spinbox(mf, from_=-12, to=18, width=4, textvariable=self.vocal)
+        sp.pack(side="left", padx=(4, 0))
+        ttk.Label(mf, text="dB").pack(side="left")
+        ttk.Button(mf, text="0 に戻す", command=lambda: self.vocal.set(0)).pack(side="left", padx=4)
+        tip = ("ミクの声を 伴奏より何 dB 大きくするか。0 = MIDI のまま。\n"
+               "まずミクの音量を上げ、最大 (127) で足りない分は 伴奏を全部まとめて下げる。\n"
+               "伴奏どうしのバランスは変わらない。+6 くらいから試すとよい。\n"
+               "結果は変換した後の表示に出る。「試聴」の音には効かない")
+        Tip(lb, tip); Tip(sc, tip); Tip(sp, tip)
         ttk.Button(mf, text="使い方", command=lambda: messagebox.showinfo("使い方", HELP)).pack(side="right")
 
         # ---- チャンネル ----
@@ -484,6 +498,7 @@ class App:
             self.drop[ch].set((ch + 1) in saved.get("drop", []))
             self.poly[ch].set((ch + 1) in saved.get("poly", []))
             self.nobend[ch].set((ch + 1) in saved.get("nobend", []))
+        self.vocal.set(saved.get("vocal", 0))
         try:
             info = channel_info(p)
         except SystemExit as e:
@@ -584,7 +599,8 @@ class App:
             return
         pick = lambda lst: [ch + 1 for ch in range(16) if lst[ch].get()]
         self.conf.setdefault("songs", {})[os.path.basename(m)] = {
-            "drop": pick(self.drop), "poly": pick(self.poly), "nobend": pick(self.nobend)}
+            "drop": pick(self.drop), "poly": pick(self.poly), "nobend": pick(self.nobend),
+            "vocal": self.num(self.vocal, 0)}
 
     def save_all(self):
         self.save_song()
@@ -616,6 +632,8 @@ class App:
             a += ["--no-bend", chs(self.nobend)]
         if lyric:
             a += ["--lyric", lyric]
+        if self.num(self.vocal, 0):
+            a += ["--vocal", str(max(-12, min(18, self.num(self.vocal, 0))))]
         a += ["--miku-early", str(self.num(self.miku_early, 12)),
               "--vel", str(VEL_CHOICES.get(self.vel.get(), 8)),
               "--off-snap", str(self.num(self.off_snap, 3)),
