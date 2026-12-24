@@ -54,6 +54,12 @@ def _us(b, cur):
 def load_pmm(path):
     raw = open(path, "rb").read()
     d = raw[128:] if raw[128:131] == b"PMM" else raw
+    if d[:3] == b"PMM" and d[3] == 5:                   # 大きい曲 (EMM 用): 04H の形に戻す
+        q, n = d[512:], d[38] * 16
+        blk = [q[i * 256:i * 256 + 256] for i in range(n)]
+        if any(len(b) != 256 or b[253] != i & 255 or sum(b[0::2]) & 255 or sum(b[1::2]) & 255 for i, b in enumerate(blk)):
+            raise PmvError("曲データが途中で切れているか、壊れています")
+        d = d[:3] + b"\x04" + d[4:36] + d[64:80] + b"".join(b[:253] for b in blk)
     if d[:3] != b"PMM" or d[3] not in (2, 3, 4):
         raise PmvError("PMM の曲データ (PMM-曲名.mzt) ではありません")
     s = Song()

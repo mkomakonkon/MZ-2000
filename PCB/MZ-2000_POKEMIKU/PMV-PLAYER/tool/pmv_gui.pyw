@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 pmv_gui.pyw  -  動画・画像と PMM の曲から PMV データ (MZ-2000 の EMM に入れる) を作る
-                                                作成日: 2026-12-22 / 更新日: 2026-12-23
-  必要: pip install opencv-python numpy pillow tkinterdnd2
+                                                作成日: 2026-12-22 / 更新日: 2026-12-24
+  必要: pip install opencv-python numpy pillow tkinterdnd2 av
 """
 import json
 import os
@@ -19,6 +19,7 @@ from PIL import Image, ImageTk
 HERE = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
 sys.path.insert(0, HERE)
 import pmv_core as core
+import pmv_sound as snd
 import pmv_video as vid
 try:
     from tkinterdnd2 import TkinterDnD, DND_FILES
@@ -35,11 +36,13 @@ COLORS = {"白": 7, "緑": 4, "水色": 5, "黄": 6}
 class App(object):
     def __init__(self, root):
         self.root = root
-        root.title("PMV 変換 V0.2  -  MZ-2000 の EMM で動画とポケミク")
+        root.title("PMV 変換 V0.3  -  MZ-2000 の EMM で動画とポケミク")
         self.layers, self.sel, self.song, self.songpath = [], None, None, ""
         self.t, self.playing, self.job, self.polytmp = 0.0, False, None, []
         self.loading, self.drag, self.q = False, None, queue.Queue()
         self.cancel = False
+        self.player, self.songy, self.audio = snd.Player(), (None, None), {}     # audio = 動画の音 (ファイルごと)
+        self.sq, self.busy, self.rejob, self.ptop, self.setting = queue.Queue(), False, None, 0.0, False
         self.conf = {}
         try:
             self.conf = json.load(open(CONF, encoding="utf-8"))
@@ -49,14 +52,18 @@ class App(object):
         if TkinterDnD:
             root.drop_target_register(DND_FILES)
             root.dnd_bind("<<Drop>>", lambda e: self.add_paths(root.tk.splitlist(e.data)))
+        root.protocol("WM_DELETE_WINDOW", self.close)
         self.refresh()
+
+    def close(self):
+        self.playing = False; self.player.stop(); self.root.destroy()
 
     # ------------------------------------------------------------ 画面
     def build_ui(self):
         r = self.root
         top = ttk.Frame(r); top.pack(fill="x", padx=6, pady=4)
         for txt, cmd in (("動画・画像を追加", self.ask_media), ("連番フォルダを追加", self.ask_folder),
-                         ("曲 (PMM-*.mzt)", self.ask_song), ("作業を開く", self.open_proj), ("作業を保存", self.save_proj)):
+                         ("曲 (PMM-*)", self.ask_song), ("作業を開く", self.open_proj), ("作業を保存", self.save_proj)):
             ttk.Button(top, text=txt, command=cmd).pack(side="left", padx=2)
         self.lsong = ttk.Label(top, text="曲: なし (映像だけ)"); self.lsong.pack(side="left", padx=10)
 
@@ -80,6 +87,19 @@ class App(object):
         self.bplay = ttk.Button(tl, text="▶ 再生", width=8, command=self.toggle); self.bplay.pack(side="left")
         self.scale = ttk.Scale(tl, from_=0, to=10, command=self.seek); self.scale.pack(side="left", fill="x", expand=True, padx=4)
         self.ltime = ttk.Label(tl, text="0.00 秒", width=18); self.ltime.pack(side="left")
+        for txt, d in (("−5 秒", -5), ("+5 秒", 5)):
+            ttk.Button(tl, text=txt, width=6, command=lambda d=d: self.jump(d)).pack(side="left")
+
+        sy = ttk.LabelFrame(r, text="曲と絵を合わせる (再生したまま押せます)"); sy.pack(fill="x", padx=6, pady=2)
+        self.bauto = ttk.Button(sy, text="自動で合わせる", command=self.auto); self.bauto.pack(side="left", padx=4, pady=2)
+        ttk.Label(sy, text="  絵を").pack(side="left")
+        for txt, d in (("0.5 遅く", -0.5), ("0.05 遅く", -0.05), ("0.05 早く", 0.05), ("0.5 早く", 0.5)):
+            ttk.Button(sy, text=txt, width=9, command=lambda d=d: self.nudge(d)).pack(side="left", padx=1)
+        self.lsync = ttk.Label(sy, text="", width=30); self.lsync.pack(side="left", padx=8)
+        ttk.Label(sy, text="鳴らす音").pack(side="left")
+        self.snd = tk.StringVar(value="曲")
+        w = ttk.Combobox(sy, textvariable=self.snd, values=["曲", "動画の音", "両方", "なし"], width=9, state="readonly")
+        w.pack(side="left", padx=4); w.bind("<<ComboboxSelected>>", lambda e: self.restart())
 
         bot = ttk.Frame(r); bot.pack(fill="x", padx=6, pady=2)
         f1 = ttk.LabelFrame(bot, text="レイヤー (下にあるほど手前)"); f1.pack(side="left", fill="y")
@@ -158,7 +178,7 @@ class App(object):
             self.add_paths([p])
 
     def ask_song(self):
-        p = filedialog.askopenfilename(filetypes=[("PMM の曲", "*.mzt"), ("すべて", "*.*")])
+        p = filedialog.askopenfilename(filetypes=[("PMM の曲", "*.mzt *.pmm"), ("すべて", "*.*")])
         if p:
             self.add_paths([p])
 
@@ -166,7 +186,7 @@ class App(object):
         for p in paths:
             try:
                 low = p.lower()
-                if low.endswith(".mzt"):
+                if low.endswith((".mzt", ".pmm")):
                     self.song, self.songpath = core.load_pmm(p), p
                     self.lsong["text"] = "曲: %s  %s BPM  %.1f 秒" % (self.song.name, self.song.bpm or "?", self.song.seconds())
                     if self.o["title"].get() == "TEST" and self.song.name:
@@ -218,7 +238,7 @@ class App(object):
         s = self.lb.curselection()
         if s:
             self.sel = s[0]; self.polytmp = []
-            self.show_props(); self.refresh()
+            self.show_props(); self.restart(); self.refresh()
 
     def show_props(self):
         L = self.cur()
@@ -254,6 +274,7 @@ class App(object):
         i = self.sel
         self.lb.delete(i); self.lb.insert(i, ("" if L.show else "(非表示) ") + L.name); self.lb.selection_set(i)
         self.scale.configure(to=max(1.0, self.total()))
+        self.restart()
         self.refresh()
 
     def order(self, d):
@@ -397,6 +418,8 @@ class App(object):
         except Exception as e:
             self.lmsg["text"] = "表示できません: %s" % e
         self.ltime["text"] = "%.2f / %.1f 秒" % (self.t, self.total())
+        L = self.cur()
+        self.lsync["text"] = "" if not L or L.src.still else "曲の 0 秒 = 動画の %.2f 秒" % (L.src_in - L.start)
 
     def draw_src(self):
         self.cs.delete("all")
@@ -423,26 +446,208 @@ class App(object):
         if st is None:
             self.cs.create_text(8, 8, text="この時刻では出ていません", fill="#ff6060", anchor="nw")
 
+    # ------------------------------------------------------------ 再生 (曲や動画の音も鳴らす)
     def seek(self, v):
-        if not self.playing:
-            self.t = float(v); self.refresh()
+        if self.setting:
+            return
+        self.t = float(v)
+        if self.playing:
+            self.restart(self.t)
+        self.refresh()
+
+    def jump(self, d):
+        self.t = max(0.0, min(self.total() - 0.1, self.t + d))
+        self.set_scale()
+        if self.playing:
+            self.restart(self.t)
+        self.refresh()
+
+    def set_scale(self):
+        self.setting = True; self.scale.set(self.t); self.setting = False
 
     def toggle(self):
-        self.playing = not self.playing
-        self.bplay["text"] = "■ 停止" if self.playing else "▶ 再生"
         if self.playing:
-            self.t0 = time.time() - self.t; self.step()
+            self.playing = False
+            self.player.stop(); self.bplay["text"] = "▶ 再生"
+            self.set_scale(); self.refresh()
         else:
-            self.scale.set(self.t); self.refresh()
+            self.prepare(lambda: (self.start_sound(self.t), self.step()))
+
+    def restart(self, t=None):
+        """再生中に 位置やずれが変わった時、音を出し直す (続けて押された時は 1 回にまとめる)"""
+        if not self.playing:
+            return
+        if self.rejob:
+            self.root.after_cancel(self.rejob)
+        self.seekto = t if t is not None else getattr(self, "seekto", None)
+
+        def f():
+            self.rejob = None
+            q, self.seekto = self.seekto, None
+            if self.playing:
+                self.prepare(lambda: self.playing and self.start_sound(self.now() if q is None else q))
+        self.rejob = self.root.after(120, f)
+
+    def now(self):
+        return self.ptop + self.player.pos()
+
+    def movie(self):
+        """選んでいるレイヤーの動画 (絵や連番なら None)"""
+        L = self.cur()
+        return None if not L or L.src.still or os.path.isdir(L.path) else L
+
+    def prepare(self, then, movie=None):
+        """要る音を裏で用意してから then() を呼ぶ"""
+        L, song = self.movie(), self.song
+        if movie is None:
+            movie = self.snd.get() in ("動画の音", "両方")
+        path = L.path if movie and L and L.path not in self.audio else None
+        if (not song or self.songy[0] is song) and not path:
+            then()
+            return
+        if self.busy:
+            return
+        self.busy = True
+        self.lmsg["text"] = "音を用意しています..."
+
+        def work():
+            err = ""
+            try:
+                if song and self.songy[0] is not song:
+                    self.songy = (song, snd.synth(song))
+            except Exception as e:
+                err, self.songy = "曲の音を作れません: %s" % e, (song, None)
+            if path:
+                try:
+                    self.audio[path] = snd.movie_audio(path)
+                    if self.audio[path] is None:
+                        err = "この動画には音が入っていません"
+                except ImportError:
+                    self.audio[path], err = None, "動画の音を読む部品 (av) がありません"
+                except Exception as e:
+                    self.audio[path], err = None, "動画の音を読めません: %s" % e
+            self.sq.put(lambda: (self.lmsg.configure(text=err), then()))
+        threading.Thread(target=work, daemon=True).start()
+        self.wait()
+
+    def wait(self):
+        try:
+            f = self.sq.get_nowait()
+        except queue.Empty:
+            self.root.after(50, self.wait)
+            return
+        self.busy = False
+        f()
+
+    def mix(self, t):
+        """時刻 t から終わりまでの音"""
+        n, R, k = int(max(0, self.total() - t) * snd.RATE), snd.RATE, self.snd.get()
+        y = np.zeros(n, np.float32)
+        s = self.songy[1] if self.song and self.songy[0] is self.song else None
+        if s is not None and k in ("曲", "両方"):
+            q = s[int(t * R):][:n]
+            y[:len(q)] += q * (0.55 if k == "両方" else 0.9)
+        L = self.movie()
+        a = self.audio.get(L.path) if L else None
+        if a is not None and k in ("動画の音", "両方"):
+            i, j = int((L.start - t) * R), int(L.src_in * R)    # 出る所 (音の並びの中), 動画の中の場所
+            if i < 0:
+                i, j = 0, j - i
+            q = a[j:]
+            if L.length:
+                q = q[:max(0, int((L.start + L.length - max(t, L.start)) * R))]
+            q = q[:max(0, n - i)]
+            y[i:i + len(q)] += q * (0.55 if k == "両方" else 0.9)
+        return y
+
+    def start_sound(self, t):
+        if t >= self.total():
+            t = 0.0
+        y = None if self.snd.get() == "なし" else self.mix(t)
+        self.playing, self.ptop, self.t = True, t, t
+        self.bplay["text"] = "■ 停止"
+        if y is not None and not self.player.play(y):
+            self.lmsg["text"] = "音を鳴らせません (スピーカーの設定を確かめてください)。絵だけ再生します"
+        elif y is None:
+            self.player.play(None)                  # 時計だけ動かす
 
     def step(self):
         if not self.playing:
             return
-        self.t = time.time() - self.t0
-        if self.t >= self.total():
-            self.t = 0.0; self.t0 = time.time()
+        if not self.rejob:
+            self.t = self.now()
+            if self.t >= self.total():
+                self.start_sound(0.0)
+            self.set_scale()
         self.redraw()
-        self.root.after(30, self.step)
+        self.root.after(15, self.step)
+
+    # ------------------------------------------------------------ 曲と絵を合わせる
+    def set_shift(self, L, d, keep=False):
+        """曲の 0 秒 = 動画の d 秒 にする。keep = 途中から出すレイヤーは 出る時刻を変えない"""
+        if L.start > 0 and L.start + d >= 0 and (keep or L.src_in > 0):
+            L.src_in = round(L.start + d, 3)
+        else:
+            L.src_in, L.start = round(max(0.0, d), 3), round(max(0.0, -d), 3)
+        self.show_props(); self.scale.configure(to=max(1.0, self.total()))
+        self.restart(); self.refresh()
+
+    def nudge(self, d):
+        L = self.cur()
+        if L and not L.src.still:
+            self.set_shift(L, L.src_in - L.start + d)
+
+    def auto(self):
+        L = self.movie()
+        if not self.song or not L:
+            messagebox.showinfo("自動で合わせる", "動画と PMM の曲の両方を入れて、合わせたい動画のレイヤーを選んでください")
+            return
+        if self.busy:
+            return
+        self.prepare(lambda: self.auto2(L, self.song), movie=True)
+
+    def auto2(self, L, song):
+        a, y = self.audio.get(L.path), self.songy[1]
+        if a is None or y is None:
+            messagebox.showinfo("自動で合わせる", (self.lmsg["text"] or "動画の音がありません")
+                                + "\n\n自動では合わせられません。再生しながら「遅く」「早く」で合わせてください")
+            return
+        self.busy = True
+        self.bauto["state"] = "disabled"; self.lmsg["text"] = "曲と動画の音を比べています..."
+
+        def work():
+            try:
+                r = snd.align(y, a)
+            except Exception as e:
+                r = e
+            self.sq.put(lambda: self.auto3(L, song, r))
+        threading.Thread(target=work, daemon=True).start()
+        self.wait()
+
+    def auto3(self, L, song, r):
+        self.bauto["state"] = "normal"; self.lmsg["text"] = ""
+        if isinstance(r, Exception):
+            messagebox.showerror("自動で合わせる", "計算できませんでした: %s" % r)
+            return
+        d, k, sure = r
+        if L not in self.layers or song is not self.song:
+            return
+        if sure < 7:
+            messagebox.showwarning("自動で合わせる", "合う場所がはっきりしないので、変えませんでした。\n"
+                                   "(曲と動画の音が違う曲、短い動画、アレンジが大きく違う時に起きます)\n\n"
+                                   "再生しながら「遅く」「早く」で合わせてください")
+            return
+        self.set_shift(L, d, keep=True)
+        msg = "合わせました: 曲の 0 秒 = 動画の %.2f 秒" % d
+        if abs(k - 1) * song.seconds() > 0.15:
+            bpm = "%.1f" % (float(song.bpm) / k) if song.bpm else "今の %.4f 倍" % (1 / k)
+            msg += ("\n\nただし、テンポが %.1f%% 違うので、だんだんずれます (終わりで約 %.1f 秒)。\n"
+                    "MIDI のテンポを %s BPM にして、smf2pmm で変換し直してください"
+                    % (abs(k - 1) * 100, abs(k - 1) * song.seconds(), bpm))
+            messagebox.showwarning("自動で合わせる", msg)
+        else:
+            msg += "。テンポも合っています。「▶ 再生」で確かめてください"
+        self.lmsg["text"] = msg.replace("\n", " ")
 
     # ------------------------------------------------------------ 作業の保存
     def todict(self):
@@ -492,8 +697,8 @@ class App(object):
         if self.bgo["text"] == "中止":
             self.cancel = True
             return
-        if not self.layers:
-            messagebox.showinfo("素材がありません", "動画か画像を追加してください")
+        if not self.layers and not self.song:   # 曲だけ (画面は黒) でもよい
+            messagebox.showinfo("素材がありません", "動画・画像か PMM の曲を追加してください")
             return
         if self.playing:
             self.toggle()
@@ -554,6 +759,8 @@ class App(object):
                     name, i = v
                     msg = ("%s と PMV-%s.bin を作りました\n\n長さ %.1f 秒 / 平均 毎秒 %.1f コマ\n%.2f MB (%d / 32 スロット)"
                            % (core.mzt_name(name), name, i["seconds"], i["fps"], i["bytes"] / 1e6, i["slots"]))
+                    if not self.layers:
+                        msg += "\n曲だけのデータです (再生中の画面は黒)"
                     if i["dropped"] + i["late"]:
                         msg += "\n絵が重くて飛ばしたコマ %d、遅れて出るコマ %d" % (i["dropped"], i["late"])
                     if i["vocal"]:
@@ -583,7 +790,11 @@ def write_files(d, name, data, picotool):
 
 
 def main():
+    global CW, CH, S
     root = TkinterDnD.Tk() if TkinterDnD else tk.Tk()
+    h = root.winfo_screenheight() - (CH + 480) * root.winfo_fpixels("1i") / 96.0    # 低い画面では 絵を小さくする
+    if h < 0:
+        CH = max(210, int(CH + h) // 3 * 3); CW = CH * 4 // 3; S = CW / 640.0
     app = App(root)
     if len(sys.argv) > 1:
         app.add_paths(sys.argv[1:])
