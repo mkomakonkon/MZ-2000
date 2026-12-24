@@ -35,7 +35,7 @@ COLORS = {"白": 7, "緑": 4, "水色": 5, "黄": 6}
 class App(object):
     def __init__(self, root):
         self.root = root
-        root.title("PMV 変換  -  MZ-2000 の EMM で動画とポケミク")
+        root.title("PMV 変換 V0.2  -  MZ-2000 の EMM で動画とポケミク")
         self.layers, self.sel, self.song, self.songpath = [], None, None, ""
         self.t, self.playing, self.job, self.polytmp = 0.0, False, None, []
         self.loading, self.drag, self.q = False, None, queue.Queue()
@@ -138,10 +138,13 @@ class App(object):
         out(3, "planes", "描き方", "2 面切替", ["2 面切替", "1 面"])
         out(4, "color", "VGA の色", "白", list(COLORS))
         out(5, "margin", "速さの余裕", str(self.conf.get("margin", 1.2)))
-        ttk.Label(f3, text="picotool.exe").grid(row=6, column=0, sticky="e")
-        ttk.Button(f3, text="場所を選ぶ", command=self.ask_pico).grid(row=6, column=1, sticky="w")
-        self.bgo = ttk.Button(f3, text="変換する", command=self.go); self.bgo.grid(row=7, column=0, columnspan=2, sticky="we", pady=2)
-        self.pb = ttk.Progressbar(f3, maximum=1.0); self.pb.grid(row=8, column=0, columnspan=2, sticky="we")
+        ttk.Label(f3, text="ミクの音量 (伴奏より dB)").grid(row=6, column=0, sticky="e", padx=2)
+        self.o["vocal"] = tk.StringVar(value="0")   # 0 = 曲データのまま。最大で足りない分は伴奏を下げる
+        ttk.Spinbox(f3, textvariable=self.o["vocal"], from_=-12, to=18, increment=1, width=5).grid(row=6, column=1, sticky="w")
+        ttk.Label(f3, text="picotool.exe").grid(row=7, column=0, sticky="e")
+        ttk.Button(f3, text="場所を選ぶ", command=self.ask_pico).grid(row=7, column=1, sticky="w")
+        self.bgo = ttk.Button(f3, text="変換する", command=self.go); self.bgo.grid(row=8, column=0, columnspan=2, sticky="we", pady=2)
+        self.pb = ttk.Progressbar(f3, maximum=1.0); self.pb.grid(row=9, column=0, columnspan=2, sticky="we")
         self.lmsg = ttk.Label(r, text="動画・画像と PMM の曲を この窓にドラッグ＆ドロップしてください", anchor="w", relief="sunken")
         self.lmsg.pack(fill="x", side="bottom")
 
@@ -465,6 +468,7 @@ class App(object):
         d = json.load(open(p, encoding="utf-8"))
         layers = [vid.Layer(x) for x in d["layers"]]
         self.layers, self.sel = layers, 0 if layers else None
+        self.o["vocal"].set("0")                    # (前の版の作業には入っていない)
         for k, v in d.get("out", {}).items():
             if k in self.o:
                 self.o[k].set(v)
@@ -502,6 +506,13 @@ class App(object):
         except ValueError:
             messagebox.showerror("設定", "「速さの余裕」は 1.0 から 5.0 の数にしてください")
             return
+        try:
+            vocal = float(self.o["vocal"].get() or 0)
+            if not -12 <= vocal <= 18:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("設定", "「ミクの音量」は -12 から 18 の数にしてください")
+            return
         d = filedialog.askdirectory(title="出力するフォルダ", initialdir=self.conf.get("outdir") or HERE)
         if not d:
             return
@@ -509,18 +520,22 @@ class App(object):
         self.cancel = False
         self.bgo["text"] = "中止"
         spec, secs, song = [L.todict() for L in self.layers], self.total(), self.song
-        threading.Thread(target=self.work, args=(spec, secs, song, opt, d, name), daemon=True).start()
+        threading.Thread(target=self.work, args=(spec, secs, song, vocal, opt, d, name), daemon=True).start()
         self.poll()
 
-    def work(self, spec, secs, song, opt, d, name):
+    def work(self, spec, secs, song, vocal, opt, d, name):
         try:
             layers = [vid.Layer(json.loads(json.dumps(x))) for x in spec]
 
             def prog(p):
                 self.q.put(("p", p)); return not self.cancel
+            vmsg = ""
+            if song and vocal:
+                song, vmsg = core.vocal_balance(song, vocal)
             data, info = core.build(lambda t: vid.pack(vid.compose(layers, t)), secs, song, progress=prog, **opt)
             core.decode(data)                       # 最後まで読めることを確かめる
             write_files(d, name, data, self.conf.get("picotool", "picotool.exe"))
+            info["vocal"] = vmsg
             self.q.put(("ok", (name, info)))
         except Exception as e:
             self.q.put(("ng", str(e) or repr(e)))
@@ -541,6 +556,8 @@ class App(object):
                            % (core.mzt_name(name), name, i["seconds"], i["fps"], i["bytes"] / 1e6, i["slots"]))
                     if i["dropped"] + i["late"]:
                         msg += "\n絵が重くて飛ばしたコマ %d、遅れて出るコマ %d" % (i["dropped"], i["late"])
+                    if i["vocal"]:
+                        msg += "\n音量: " + i["vocal"]
                     self.lmsg["text"] = msg.replace("\n", "  ")
                     messagebox.showinfo("できました", msg)
                 return

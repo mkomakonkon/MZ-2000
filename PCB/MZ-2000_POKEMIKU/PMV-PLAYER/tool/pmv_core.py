@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 pmv_core.py  -  PMV データ (EMM に入れる 映像 + PMM の曲) を作る本体
-                                                作成日: 2026-12-22 / 更新日: 2026-12-23
+                                                作成日: 2026-12-22 / 更新日: 2026-12-24  (V0.2)
   データの形は pmv_player.z80 の先頭の説明を参照。Python 3.8 以上 / numpy
 """
 import base64
@@ -40,6 +40,7 @@ class Song(object):
         self.events = []
         self.end = 0
         self.cg = (0, 0)
+        self.packed = True          # 詰めた MIDI (PMM 04H)
 
     def seconds(self):
         return ticks_to_time(self, self.end)
@@ -56,6 +57,7 @@ def load_pmm(path):
     if d[:3] != b"PMM" or d[3] not in (2, 3, 4):
         raise PmvError("PMM の曲データ (PMM-曲名.mzt) ではありません")
     s = Song()
+    s.packed = d[3] == 4
     s.name = d[4:20].split(b"\0")[0].decode("ascii", "replace")
     s.tempo_us = _us(d[20:28], 5208)
     s.bpm = d[28:32].split(b"\0")[0].decode("ascii", "replace")
@@ -117,6 +119,72 @@ def ticks_to_time(song, tick):
             sec += (t - last) * us / 1e6
             last, us = t, _us(b, us)
     return sec + (tick - last) * us / 1e6
+
+
+def vocal_balance(song, db):
+    """ミク (CH1) を伴奏より db 大きくした曲を作る。戻り値 (曲, 説明)
+       まずミクの CC7 を上げ、最大 (127) で足りない分は ほかのチャンネルを下げる (smf2pmm の --vocal と同じ)"""
+    n1 = (0x80, 0xA0, 0xC0, 0xD0) if song.packed else (0xC0, 0xD0)      # データが 1 バイトの命令
+    first, vols, st, pos, sx = {}, {}, 0, 0, False
+    d0 = 0
+    for i, (t, k, b) in enumerate(song.events):
+        if k != "m":
+            continue
+        for j, x in enumerate(b):
+            if sx:
+                sx = x != 0xF7
+                if not sx:
+                    st = 0
+                continue
+            if x == 0xF0:
+                sx = True
+                continue
+            if x & 0x80:
+                st, pos, head = x, 0, (i, j)
+                continue
+            if not st:
+                continue
+            h, c = st & 0xF0, st & 15
+            if pos == 0 and h not in n1:
+                d0, pos = x, 1
+                continue
+            pos = 0
+            if h == 0xB0 and d0 == 7:
+                vols.setdefault(c, []).append((i, j, x))
+            elif h == 0x90 and (x or song.packed) or h == 0xA0 and song.packed:
+                first.setdefault(c, head)           # 初めての音の命令は 必ずステータスから始まる
+    if 0 not in first or len(first) < 2:
+        return song, "音量は変えていません (ミクの歌と 伴奏の両方がある曲だけ変えられます)"
+    add = {c: p for c, p in first.items() if c not in vols or vols[c][0][:2] > p}
+    tops = {c: max([v for _, _, v in vols.get(c, [])] + ([100] if c in add else [])) for c in first}
+    g = 10 ** (db / 40.0)
+    up = g if db <= 0 else max(1.0, min(g, 127.0 / max(tops[0], 1)))
+    down = 1.0 if db <= 0 else up / g
+
+    def new(c, v):
+        return 0 if v == 0 else max(1, min(127, int(round(v * (up if c == 0 else down)))))
+    chg, ins = {}, {}
+    for c, l in vols.items():
+        for i, j, v in l:
+            chg.setdefault(i, []).append((j, new(c, v)))
+    for c, (i, j) in add.items():
+        ins.setdefault(i, []).append((j, bytes((0xB0 | c, 7, new(c, 100)))))
+    r = Song()
+    r.__dict__.update(song.__dict__)
+    r.events = []
+    for i, (t, k, b) in enumerate(song.events):
+        if i in chg or i in ins:
+            b = bytearray(b)
+            for j, v in chg.get(i, []):
+                b[j] = v
+            for j, m in sorted(ins.get(i, []), reverse=True):
+                b[j:j] = m
+            b = bytes(b)
+        r.events.append((t, k, b))
+    msg = "ミク %d→%d" % (tops[0], new(0, tops[0]))
+    if down != 1.0:
+        msg += "、伴奏 " + " ".join("CH%d:%d→%d" % (c + 1, tops[c], new(c, tops[c])) for c in sorted(first) if c)
+    return r, msg
 
 
 # ---------------------------------------------------------------- 1 コマの差分
