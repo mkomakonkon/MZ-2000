@@ -5,6 +5,8 @@ CH1 = ミクの歌、CH2〜16 = 楽器 (CH10 はドラム) として鳴ります
 
 動画も一緒に流したい時は [PMV-PLAYER](../PMV-PLAYER/README.md) を使います。曲データ (`PMM-曲名.mzt`) は共通です。
 
+**どちらを使うか迷ったら、[作って再生するまでの流れ (フローチャート)](../PMV-PLAYER/README.md#作って再生するまでの流れ) を見てください。**
+
 ## 必要なもの
 - MZ-2000
 - ポケミク基板とファームウェア、ポケット・ミク (作り方と書き込み方は [POKEMIKU & MIDI Prototype](../POKEMIKU%20%26%20MIDI%20Prototype/README.md))
