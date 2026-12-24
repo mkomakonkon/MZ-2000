@@ -24,7 +24,7 @@ flowchart TD
     Q2 -- "いいえ" --> A1["モニタの L で<br><b>PMM-PLAYER.mzt</b>"]
     A1 --> A2["メニューの L で<br>PMM-曲名.mzt<br>P で演奏"]
 
-    Q2 -- "はい" --> G["② pmv_gui で<br>動画と曲を合わせる<br>(動画だけでもよい)<br>(PMV-PLAYER/tool)"]
+    Q2 -- "はい" --> G["② pmv_gui.exe で<br>動画と曲を合わせる<br>(動画だけでもよい)"]
     MOV[/"動画ファイル"/] --> G
     G --> PMV[/"<b>PMV-名前.mzt</b><br>動画 (+ 曲) のデータ"/]
     PMV --> W["③ モニタの L で<br>PMV-名前.mzt<br>Y で EMM に書き込む"]
@@ -57,7 +57,7 @@ flowchart TD
 ### ポケミクが無い場合 (動画だけ)
 ポケット・ミクとポケミク基板、MIDI、smf2pmm は要りません。**偽RAMFILE の基板は必要です** (動画のデータを入れるため)。
 
-1. `tool/pmv_gui.pyw` に動画だけをドロップする (上に「曲: なし (映像だけ)」と出たままでよい)
+1. [`pmv_gui.exe`](https://github.com/mkomakonkon/MZ-2000/releases/tag/PMV-V0.1) に動画だけをドロップする (上に「曲: なし (映像だけ)」と出たままでよい)
 2. 「名前 (英数字)」を入れて「変換する」を押す。`PMV-名前.mzt` ができる
 3. MZ-2000 のモニタの `L` で `PMV-名前.mzt` を読み込み、`Y` を押して EMM に書き込む
 4. モニタの `L` で `PMV-PLAYER.mzt` を読み込み、**`V`** を押す (`P` ではありません)
@@ -88,8 +88,8 @@ flowchart TD
 | `PMV-PLAYER.mzt` | MZ-2000 用の再生プログラム V0.1 |
 | `test/PMV-TEST.mzt` | 動作確認用のデータ (約 12 秒、2 スロット)。拍に合わせて 1・2・3・4 と出る。わざと重くしてあるので 毎秒 8 コマくらい |
 | `test/PMV-TEST.bin` `test/PMV-TEST_WRITE.bat` | 同じデータを picotool で書き込む時に使う |
-| `tool/pmv_gui.pyw` | 動画 + 曲 → `PMV-名前.mzt` 変換ツール (Python。`pmv_core.py` `pmv_video.py` と同じフォルダに置く) |
-| `tool/build_exe.bat` | 変換ツールを exe にする |
+| [`pmv_gui.exe`](https://github.com/mkomakonkon/MZ-2000/releases/tag/PMV-V0.1) | 動画 + 曲 → `PMV-名前.mzt` 変換ツール (Windows。大きいので Releases に置いてある。Python は不要) |
+| `tool/` | 変換ツールのソース (Python) と exe を作るバッチ。使うだけなら要らない |
 | `src/pmv_player.z80` | 再生プログラムのソース |
 | `src/pmv_sdwrite.z80` | SD カードから EMM に書き込むプログラムのソース (`PMV-名前.mzt` の先頭に入る) |
 
@@ -147,11 +147,21 @@ flowchart TD
 
 ## 2. 変換ツール
 ### 準備
-Python のある PC で、次を 1 回だけ実行します。
+1. [Releases (PMV-V0.1)](https://github.com/mkomakonkon/MZ-2000/releases/tag/PMV-V0.1) から `pmv_gui.exe` (約 74MB) をダウンロードする
+2. 好きなフォルダに置き、ダブルクリックする
+
+Python は要りません。インストールの作業もありません。
+最初に開く時は 少し時間がかかります。「Windows によって PC が保護されました」と出た時は、「詳細情報」→「実行」で開けます。
+
+<details>
+<summary>Python で動かす場合</summary>
+
+`tool` フォルダのファイルを全部同じ場所に置き、次を 1 回だけ実行します。
 ```
 pip install opencv-python numpy pillow tkinterdnd2
 ```
-`pmv_gui.pyw` をダブルクリックすると開きます。`build_exe.bat` で exe にもできます。
+`pmv_gui.pyw` をダブルクリックすると開きます。`build_exe.bat` で exe を作れます。
+</details>
 
 ### 使い方
 1. 動画・画像と `PMM-曲名.mzt` を窓にドラッグ＆ドロップする
@@ -219,7 +229,7 @@ Bad Apple!! のデータは配布していません。**動画と MIDI は各自
 2. 歌わせる時は、できた `_LYRIC.txt` に自分で歌詞をローマ字で書き、MIDI と一緒にドロップして もう一度「変換」
 
 ### 2. 動画と合わせる
-1. `tool/pmv_gui.pyw` に、動画と できた `PMM-曲名.mzt` をドロップする
+1. [`pmv_gui.exe`](https://github.com/mkomakonkon/MZ-2000/releases/tag/PMV-V0.1) に、動画と できた `PMM-曲名.mzt` をドロップする
 2. 次のように設定する。ほかは初期値のままでよい
 
    | 項目 | 値 |
