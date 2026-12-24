@@ -14,7 +14,7 @@ flowchart TD
     Q0{"ポケミクで<br>音を鳴らす?"}
     Q0 -- "はい" --> MIDI[/"MIDI ファイル"/]
     Q0 -- "いいえ<br>(動画だけ)" --> MOV
-    MIDI --> S["① smf2pmm V2 で変換<br>(PMM-PLAYER フォルダ)"]
+    MIDI --> S["① smf2pmm で変換<br>(PMM-PLAYER フォルダ)"]
     S --> Q1{"ミクに<br>歌わせる?"}
     Q1 -- "はい" --> LY["_LYRIC.txt に歌詞を書き<br>MIDI と一緒に①をもう一度"]
     LY --> PMM
@@ -57,7 +57,7 @@ flowchart TD
 ### ポケミクが無い場合 (動画だけ)
 ポケット・ミクとポケミク基板、MIDI、smf2pmm は要りません。**偽RAMFILE の基板は必要です** (動画のデータを入れるため)。
 
-1. [`pmv_gui.exe`](https://github.com/mkomakonkon/MZ-2000/releases/tag/PMV-V0.1) に動画だけをドロップする (上に「曲: なし (映像だけ)」と出たままでよい)
+1. [`pmv_gui.exe`](https://github.com/mkomakonkon/MZ-2000/releases/tag/PMV-V0.2) に動画だけをドロップする (上に「曲: なし (映像だけ)」と出たままでよい)
 2. 「名前 (英数字)」を入れて「変換する」を押す。`PMV-名前.mzt` ができる
 3. MZ-2000 のモニタの `L` で `PMV-名前.mzt` を読み込み、`Y` を押して EMM に書き込む
 4. モニタの `L` で `PMV-PLAYER.mzt` を読み込み、**`V`** を押す (`P` ではありません)
@@ -88,7 +88,7 @@ flowchart TD
 | `PMV-PLAYER.mzt` | MZ-2000 用の再生プログラム V0.1 |
 | `test/PMV-TEST.mzt` | 動作確認用のデータ (約 12 秒、2 スロット)。拍に合わせて 1・2・3・4 と出る。わざと重くしてあるので 毎秒 8 コマくらい |
 | `test/PMV-TEST.bin` `test/PMV-TEST_WRITE.bat` | 同じデータを picotool で書き込む時に使う |
-| [`pmv_gui.exe`](https://github.com/mkomakonkon/MZ-2000/releases/tag/PMV-V0.1) | 動画 + 曲 → `PMV-名前.mzt` 変換ツール (Windows。大きいので Releases に置いてある。Python は不要) |
+| [`pmv_gui.exe`](https://github.com/mkomakonkon/MZ-2000/releases/tag/PMV-V0.2) | 動画 + 曲 → `PMV-名前.mzt` 変換ツール (Windows。大きいので Releases に置いてある。Python は不要) |
 | `tool/` | 変換ツールのソース (Python) と exe を作るバッチ。使うだけなら要らない |
 | `src/pmv_player.z80` | 再生プログラムのソース |
 | `src/pmv_sdwrite.z80` | SD カードから EMM に書き込むプログラムのソース (`PMV-名前.mzt` の先頭に入る) |
@@ -147,7 +147,7 @@ flowchart TD
 
 ## 2. 変換ツール
 ### 準備
-1. [Releases (PMV-V0.1)](https://github.com/mkomakonkon/MZ-2000/releases/tag/PMV-V0.1) から `pmv_gui.exe` (約 74MB) をダウンロードする
+1. [Releases (PMV-V0.2)](https://github.com/mkomakonkon/MZ-2000/releases/tag/PMV-V0.2) から `pmv_gui.exe` (約 74MB) をダウンロードする
 2. 好きなフォルダに置き、ダブルクリックする
 
 Python は要りません。インストールの作業もありません。
@@ -172,6 +172,10 @@ pip install opencv-python numpy pillow tkinterdnd2
    - `PMV-名前.mzt`: SD カードから書き込む形 (普通はこれ)
    - `PMV-名前.bin` と `PMV-名前_WRITE.bat`: picotool で書き込む形
    (「場所を選ぶ」で picotool.exe を指定しておくと、バッチのダブルクリックで書き込める)
+
+### 歌の音量を決める
+EMM への書き込みは時間がかかるので、先に [PMM-PLAYER](../PMM-PLAYER/README.md) で `PMM-曲名.mzt` だけを演奏して、ちょうどよい音量を決めるのが早いです。
+smf2pmm で音量を変えた曲を使う時は、こちらの「ミクの音量」は 0 のままにします (両方で変えると足し算になります)。
 
 ### 別々のキャラを 1 つの画面に重ねる
 1. キャラの数だけ動画を追加する。同じ動画なら「複製」を使う
@@ -206,6 +210,7 @@ pip install opencv-python numpy pillow tkinterdnd2
 | 1 秒のコマ数 | 普通は 15。入りきらない時は 12 や 10 |
 | 描き方 | 2 面切替 = ちらつかない。1 面 = データが小さいが、書き換えが見える |
 | VGA の色 | NiseRamFile の VGA 出力の色 |
+| ミクの音量 (伴奏より dB) | 歌が伴奏に埋もれる時に + にする (-12〜+18。0 = 曲データのまま)。ミクが最大で足りない分は 伴奏を下げる |
 | 速さの余裕 | 大きいほど曲が乱れにくく、重い場面のコマが減る (普通は 1.2。実機の速さに合わせてある) |
 
 「2 面切替」は青と赤の面を交互に見せます。本体の緑画面と NiseRamFile の VGA では気になりませんが、
@@ -224,12 +229,12 @@ Bad Apple!! のデータは配布していません。**動画と MIDI は各自
 | MIDI | ニコニ・コモンズ [nc22860](https://commons.nicovideo.jp/works/nc22860) 「Bad_Apple!!_feat._nomicoを耳コピしたMIDI」 (138 BPM) |
 
 ### 1. 曲を変換する
-1. [smf2pmm V2](../PMM-PLAYER/README.md) に MIDI をドロップし、「ミクが歌う CH」を `1` にして「変換」を押す
-   - V1 では楽器が鳴らない (この MIDI は ポケミクに無い音色のバンク 124 を使っているため)。必ず V2 を使う
+1. [smf2pmm V2 以降](../PMM-PLAYER/README.md) に MIDI をドロップし、「ミクが歌う CH」を `1` にして「変換」を押す
+   - V1 では楽器が鳴らない (この MIDI は ポケミクに無い音色のバンク 124 を使っているため)。必ず V2 以降を使う
 2. 歌わせる時は、できた `_LYRIC.txt` に自分で歌詞をローマ字で書き、MIDI と一緒にドロップして もう一度「変換」
 
 ### 2. 動画と合わせる
-1. [`pmv_gui.exe`](https://github.com/mkomakonkon/MZ-2000/releases/tag/PMV-V0.1) に、動画と できた `PMM-曲名.mzt` をドロップする
+1. [`pmv_gui.exe`](https://github.com/mkomakonkon/MZ-2000/releases/tag/PMV-V0.2) に、動画と できた `PMM-曲名.mzt` をドロップする
 2. 次のように設定する。ほかは初期値のままでよい
 
    | 項目 | 値 |
@@ -281,4 +286,9 @@ Bad Apple (3 分 37 秒、15 コマ/秒、2 面切替) と PMM の曲 1 曲で�
 - 影絵 PV: あにら (構成 Μμ)
 
 ## 変更履歴
+**変換ツール (pmv_gui)**
+- V0.2: ミクの声と伴奏の音量のバランスを変えられるようにした
+- V0.1: 最初の公開版
+
+**PMV-PLAYER.mzt**
 - V0.1: 最初の公開版
