@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-smf2pmm.py  V3  -  MIDI ファイル (SMF) を MZ-2000 で演奏する PMM-曲名.mzt にする
+smf2pmm.py  V4  -  MIDI ファイル (SMF) を MZ-2000 で演奏する PMM-曲名.mzt にする
 
   変更履歴
+    V4  曲の頭の無音を縮められるようにした (--trim-head)。音色などの設定は残す
+        55296 バイトを超える曲は EMM 用の形で作る (PMM-PLAYER Ver0.3 から。偽RAMFILE が必要)
     V3  ボーカル (ミク) と伴奏の音量のバランスを変えられるようにした (--vocal)
     V2  ポケミクに無い音色のバンク (124 など) を標準の 0 に直す (楽器が鳴らない曲の対策。--keep-bank で直さない)
         バンクの指定が無いチャンネルにも標準の 0 を入れる (前の曲のバンクが残って鳴らないのを防ぐ)
@@ -15,6 +17,8 @@ smf2pmm.py  V3  -  MIDI ファイル (SMF) を MZ-2000 で演奏する PMM-曲�
            モニタの L で PMM-PLAYER.mzt を読み込んで起動し、
            プレーヤーの L でこの曲を読み込み、P で演奏する
            (くり返しは プレーヤーの O)
+           55296 バイトを超えた曲は 自動で EMM 用の形になる (ファイル名と使い方は同じ。
+           PMM-PLAYER Ver0.3 以上と 偽RAMFILE が必要。323840 バイトまで)
 
   歌詞 (ミク = ポケミクの CH1 に歌わせる)
     1. --miku N でメロディのチャンネルを CH1 にして変換すると、
@@ -31,6 +35,10 @@ smf2pmm.py  V3  -  MIDI ファイル (SMF) を MZ-2000 で演奏する PMM-曲�
                   ポケミク用の歌詞 SysEx (F0 43 79 ...) が入っている SMF はそのまま
     --vocal 6     ミクの声を 伴奏より 6 dB 大きくする (-6 なら小さくする。既定 0 = MIDI のまま)
                   まずミクの音量 (CC7) を上げ、最大 (127) で足りない分は ほかの全部のチャンネルを下げる
+    --trim-head 0.5  最初の音が鳴るまでを 約 0.5 秒に縮める (付けなければ MIDI のまま)
+                  音色や音量などの設定は 順番のまま全部残し、間の待ちだけを 長い所から縮める
+                  短くしすぎると 設定が間に合わず 最初の音が欠けることがある
+                  歌詞テキストの小節番号は変わらない
     --no-bend     ピッチベンドを捨てる (データが小さくなる)
     --no-bend 3,7 そのチャンネルだけピッチベンドを捨てる (ギターソロのベンドは残す時)
     --bend 12     ピッチベンドを 12/96 拍より細かい所だけ間引く (頂点や戻しは残る。数を大きくするほど小さくなる)
@@ -65,6 +73,7 @@ SONG_TOP = 0x2000            # 曲データを置く所 (PMM プレーヤーと�
 PLAYER_START = 0x12A0        # 読み込んだ後に飛ぶ所 (PMM プレーヤーのメニュー)
 SONG_END = 0xF800             # F800H-FFFFH は MZ-2000_SD とモニタのスタックが使うので使わない
 SONG_MAX = SONG_END - SONG_TOP   # 55296 バイト (2000H-F7FFH)
+BIG_MAX = 80 * 16 * 253          # EMM 用の曲の演奏データの上限 (1 スロット 320KB)
 PPQ = 96                     # 4 分音符 = 96 (プレーヤーは 24 ごとに GRAM のコマを進める)
 FRAME = PPQ // 4
 
@@ -240,6 +249,7 @@ FIX_BANK = True     # ポケミクに無いバンクを標準に直す  --keep-b
 OK_BANK = {0, 64, 126, 127}     # そのまま送るバンク MSB (0 = 標準, 64 = 効果音, 126/127 = ドラム)
 DROP = set()        # 捨てる SMF チャンネル (0-15)  --drop
 VOCAL_DB = 0.0      # ミクを伴奏より何 dB 大きくするか  --vocal
+TRIM_HEAD = None    # 最初の音までを この秒数に縮める (None = 縮めない)  --trim-head
 BEND_STEP = 0       # ピッチベンドを間引く間隔 (4 分音符/96 単位)  --bend
 POLY = {}           # SMF チャンネル (0-15) -> 和音の音の数の上限  --poly
 
@@ -425,6 +435,71 @@ def balance(outev):
     return res, info
 
 
+def big_song(data, fname, name):
+    """55296 バイトを超える曲を EMM 用の形 (05H) にする。中身は pmm_main.z80 の先頭の説明を参照"""
+    body = data[52:]
+    blk = bytearray()
+    n = -(-len(body) // (253 * 16)) * 16            # 4096 バイト (16 ブロック) の倍数にそろえる
+    for k in range(n):
+        b = body[k * 253:k * 253 + 253].ljust(253, b"\0") + bytes([k & 255])
+        blk += b + bytes([-sum(b[0::2]) & 255, -sum(b[1::2]) & 255])
+    top = bytearray(512)
+    top[0:36] = data[0:36]
+    top[3], top[36], top[38] = 5, 0xFF, n // 16
+    top[64:80] = data[36:52]
+    top[80:113] = fname.encode("ascii", "replace")[:32].ljust(33, b"\r")
+    return mzt(name, bytes(top)) + bytes(blk)
+
+
+def trim_head(outev, tempo_at, init_tempo, sec):
+    """最初の音が鳴るまでを 約 sec 秒に縮める。それまでの設定は 順番のまま全部残す
+       間の待ちを 長い所から縮める (リセットの後の短い待ちなどは なるべく残す)
+       ずらす幅は コマ (1/4 拍) の倍数なので、曲の中の拍の位置は変わらない
+       (outev, tempo_at, init_tempo, 前の秒, 後の秒, 元の最初の音の tick, 新しい tick)。縮められない時は None"""
+    ons = [e[0] for e in outev if not e[3] and e[2][0] & 0xF0 == 0x90 and e[2][2] > 0]
+    if not ons:
+        return None
+    first = min(ons)
+    tmap = sorted({0: init_tempo, **tempo_at}.items())
+
+    def at(t):                              # tick -> 秒 (元のテンポ)
+        s = 0.0
+        for k, (a, tp) in enumerate(tmap):
+            b = tmap[k + 1][0] if k + 1 < len(tmap) else t
+            if t > a:
+                s += (min(t, b) - a) * tp / PPQ / 1e6
+        return s
+    tempo = [tp for t, tp in tmap if t <= first][-1]    # 最初の音の所のテンポ。頭からこれにそろえる
+    tk = tempo / PPQ / 1e6
+    ts = sorted({0, first} | {e[0] for e in outev if e[0] < first})
+    gaps = [at(b) - at(a) for a, b in zip(ts, ts[1:])]
+    new_first = first % FRAME
+    while new_first * tk < sec - 1e-9:
+        new_first += FRAME
+    while True:
+        if new_first >= first or new_first * tk >= at(first) - 1e-9:
+            return None                     # もう十分短い
+        goal, lo, hi = new_first * tk, 0.0, max(gaps)
+        for _ in range(60):                 # 待ちの上限を探す
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if sum(min(g, mid) for g in gaps) < goal else (lo, mid)
+        step = [max(1, int(min(g, hi) / tk)) for g in gaps]
+        rest = new_first - sum(step[:-1])
+        if rest >= 1:
+            break
+        new_first += FRAME                  # 設定の数が多くて入らない時は 少しのばす
+    step[-1] = rest
+    pos, p = {}, 0
+    for t, d in zip(ts, step):
+        pos[t] = p
+        p += d
+    sh = first - new_first
+    for e in outev:
+        e[0] = pos[e[0]] if e[0] < first else e[0] - sh
+    return (outev, {t - sh: tp for t, tp in tempo_at.items() if t > first}, tempo,
+            at(first), new_first * tk, first, new_first)
+
+
 def build(path, miku, no_bend, keep_sysex, lyric=None):
     """時間の単位は 4 分音符の 1/PPQ。テンポは基板へのコマンド (U<マイクロ秒>) で入れる
        lyric = 歌詞の音のリスト (ミク = CH1 のノートオン 1 つに 1 つ)。None なら歌詞を入れない"""
@@ -566,6 +641,19 @@ def build(path, miku, no_bend, keep_sysex, lyric=None):
         outev, linfo = relyric(outev)
         note.append(linfo)
 
+    # 頭の無音を縮める (歌詞テキスト用の ch1 は 元の時刻のまま = 小節番号は変わらない)
+    head_cut = 0.0
+    if TRIM_HEAD is not None:
+        r = trim_head(outev, tempo_at, init_tempo, TRIM_HEAD)
+        if r:
+            outev, tempo_at, init_tempo, s0, s1, t0, t1 = r
+            head_cut = s0 - s1
+            note_first[0] = max(t1, note_first[0] - t0 + t1)
+            note_last[0] = max(note_first[0], note_last[0] - t0 + t1)
+            note.append(f"頭の無音を縮めた: 最初の音まで {s0:.2f} 秒 -> {s1:.2f} 秒 (設定は残した)")
+        else:
+            note.append("頭の無音は もう十分短いので 縮めていません")
+
     # tick ごとにまとめる (ランニングステータス)
     # 同じ tick の中はチャンネルごとに並べ替えて、ステータスを省ける所を増やす
     # (同じチャンネルの中の順番は変えない。歌詞の SysEx は CH1 の仲間。
@@ -639,7 +727,7 @@ def build(path, miku, no_bend, keep_sysex, lyric=None):
             out += ch
     if PLAIN:
         out.append(0xFF)
-    length_s = (timed[-1][1] / 1e6) if timed else 0
+    length_s = max(0.0, timed[-1][1] / 1e6 - head_cut) if timed else 0
     if bank_chs:
         note.append("ポケミクに無い音色のバンクを標準に直した: "
                     + ", ".join(f"CH{c + 1} ({'/'.join(map(str, sorted(v)))})" for c, v in sorted(bank_chs.items())))
@@ -968,7 +1056,9 @@ def main():
         i = args.index("--miku-early"); MIKU_EARLY = int(args[i + 1]); del args[i:i + 2]
     if "--off-snap" in args:
         i = args.index("--off-snap"); OFF_SNAP = int(args[i + 1]); del args[i:i + 2]
-    global FIX_BANK, VOCAL_DB
+    global FIX_BANK, VOCAL_DB, TRIM_HEAD
+    if "--trim-head" in args:
+        i = args.index("--trim-head"); TRIM_HEAD = max(0.0, float(args[i + 1])); del args[i:i + 2]
     if "--vocal" in args:
         i = args.index("--vocal"); VOCAL_DB = float(args[i + 1]); del args[i:i + 2]
     if "--keep-bank" in args:
@@ -1032,22 +1122,29 @@ def main():
     name = "PMM-" + song_name(path)
     folder = os.path.dirname(os.path.abspath(path))
     dst = os.path.join(folder, name + ".mzt")
-    if len(data) > SONG_MAX:
-        print(f"!! 曲データが {len(data)} バイトで、入るのは {SONG_MAX} バイトまでです。mzt は作りませんでした")
-        print(f"   あと {len(data) - SONG_MAX} バイト ({(len(data) - SONG_MAX) * 100 // len(data) + 1}%) 減らす必要があります")
+    big = len(data) > SONG_MAX
+    if big and (data[3] != 4 or len(data) - 52 > BIG_MAX):
+        if data[3] != 4:
+            print(f"!! 曲データが {len(data)} バイトで、入るのは {SONG_MAX} バイトまでです。mzt は作りませんでした")
+            print("   「古いファーム用 (--plain)」を外すと EMM 用の大きい曲として作れます")
+        else:
+            print(f"!! 曲データが {len(data)} バイトで、EMM に入る {BIG_MAX} バイトも超えています。mzt は作りませんでした")
         channel_report(path)
         print("   小さくする方法:  --no-bend (ピッチベンドを捨てる)  /  --drop 11,12 (そのチャンネルを捨てる)")
         if len(sys.argv) <= 2:
             input("Enter で終了")
         return
-    open(dst, "wb").write(mzt(name.upper(), data))
+    open(dst, "wb").write(big_song(data, os.path.basename(dst), name.upper()) if big else mzt(name.upper(), data))
 
     last = SONG_TOP + len(data) - 1
     print(f"入力 : {path}  (SMF format {fmt}, トラック {ntrk}, 分解能 {div})")
     print(f"出力 : {dst}")
-    print(f"番地 : {SONG_TOP:04X}-{last:04X} ({len(data)} バイト / 入るのは {SONG_MAX} バイトまで)")
-    if len(data) > SONG_MAX:
-        print("!! 大きすぎて入りません。--no-bend で小さくしてください")
+    if big:
+        print(f"大きさ: {len(data)} バイト  ★ 大きい曲 (EMM 用)。PMM-PLAYER Ver0.3 以上と 偽RAMFILE が必要です")
+        print(f"        EMM 無しで鳴らすには あと {len(data) - SONG_MAX} バイト "
+              f"({(len(data) - SONG_MAX) * 100 // len(data) + 1}%) 減らして {SONG_MAX} バイトまでにしてください")
+    else:
+        print(f"番地 : {SONG_TOP:04X}-{last:04X} ({len(data)} バイト / 入るのは {SONG_MAX} バイトまで)")
     print(f"長さ : {int(length_s // 60)} 分 {length_s % 60:.1f} 秒   ノート {stats['notes']}   "
           f"捨てたイベント {stats['dropped']}")
     if cg_start != 0xFFFF:

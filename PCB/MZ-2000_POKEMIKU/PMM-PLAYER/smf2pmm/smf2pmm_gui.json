@@ -1,0 +1,22 @@
+{
+ "songs": {
+  "SEIKANHIKOU.MID": {
+   "drop": [],
+   "poly": [],
+   "nobend": [],
+   "vocal": 0,
+   "trim": true,
+   "trim_sec": 0.5
+  }
+ },
+ "miku": "1",
+ "poly_n": 3,
+ "miku_early": 12,
+ "vel": "8 段階",
+ "bend_thin": 0,
+ "off_snap": 3,
+ "lyric_send": "まとめて送る",
+ "plain": false,
+ "keep_sysex": false,
+ "fix_bank": true
+}

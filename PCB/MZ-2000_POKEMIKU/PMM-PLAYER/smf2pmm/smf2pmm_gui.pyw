@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-smf2pmm_gui.pyw  V3  MIDI → PMM 変換 (smf2pmm.py の画面版)
+smf2pmm_gui.pyw  V4  MIDI → PMM 変換 (smf2pmm.py の画面版)
 
   使い方
     1. MIDI ファイル (.mid) を窓にドラッグ＆ドロップ (または「参照」)
@@ -278,8 +278,10 @@ HELP = """MIDI → PMM 変換
    和音を減らす : 和音を上から N 音だけにする (ギターのバッキングなど)
    ベンドを捨てる: ピッチベンドを入れない (ソロのベンドは残したい時は 他の CH だけ)
 
-4. 曲データが大きすぎて入らない時 (55296 バイトまで) は、
-   作らずに あと何バイト減らせばよいかを表示します。
+4. 曲データが 55296 バイトを超えると、自動で EMM 用の形になります。
+   ファイル名も使い方も同じですが、PMM-PLAYER Ver0.3 以上と
+   偽RAMFILE が必要です。無い人にも聴いてもらう曲は、
+   結果の欄に出たバイト数だけ減らしてください。
    減らす順: 同じ音符の重ねを捨てる → ソロ以外のベンドを捨てる
             → ギターの和音を減らす → 音の多いチャンネルを捨てる
 
@@ -297,7 +299,7 @@ class App:
         self.root = root
         self.conf = load_conf()
         g = lambda k: self.conf.get(k, DEFAULTS[k])
-        root.title("MIDI → PMM 変換 V3 (MZ-POKEMIKU)")
+        root.title("MIDI → PMM 変換 V4 (MZ-POKEMIKU)")
         root.minsize(1000, 720)
         pad = {"padx": 6, "pady": 3}
 
@@ -348,6 +350,26 @@ class App:
                "結果は変換した後の表示に出る。「試聴」の音には効かない")
         Tip(lb, tip); Tip(sc, tip); Tip(sp, tip)
         ttk.Button(mf, text="使い方", command=lambda: messagebox.showinfo("使い方", HELP)).pack(side="right")
+
+        # ---- 頭の無音 ----
+        hf = ttk.Frame(root)
+        hf.pack(fill="x", **pad)
+        self.trim = tk.BooleanVar(value=False)      # 曲ごとに覚える
+        self.trim_sec = tk.StringVar(value="0.5")
+        cb = ttk.Checkbutton(hf, text="頭の無音を縮める", variable=self.trim)
+        cb.pack(side="left")
+        lb = ttk.Label(hf, text="最初の音まで")
+        lb.pack(side="left", padx=(12, 2))
+        sp = ttk.Spinbox(hf, from_=0, to=5, increment=0.1, width=5, textvariable=self.trim_sec)
+        sp.pack(side="left")
+        ttk.Label(hf, text="秒").pack(side="left", padx=2)
+        self.head_note = ttk.Label(hf, text="", foreground="#555")
+        self.head_note.pack(side="left", padx=12)
+        tip = ("曲の頭の 音が鳴らない小節などを短くする。\n"
+               "音色や音量などの設定は 順番のまま全部残し、待ち時間だけを縮める。\n"
+               "短くしすぎると ポケミクの準備が間に合わず、最初の音が欠けたり 音色が違ったりする。\n"
+               "0.5 秒から試し、大丈夫なら短くする。歌詞テキストは そのまま使える")
+        Tip(cb, tip); Tip(lb, tip); Tip(sp, tip)
 
         # ---- チャンネル ----
         box = ttk.LabelFrame(root, text="チャンネル (マウスを乗せると説明)")
@@ -499,6 +521,8 @@ class App:
             self.poly[ch].set((ch + 1) in saved.get("poly", []))
             self.nobend[ch].set((ch + 1) in saved.get("nobend", []))
         self.vocal.set(saved.get("vocal", 0))
+        self.trim.set(saved.get("trim", False))
+        self.trim_sec.set(str(saved.get("trim_sec", 0.5)))
         try:
             info = channel_info(p)
         except SystemExit as e:
@@ -527,6 +551,8 @@ class App:
             self.song = load_song(p)
         except Exception:
             self.song = None
+        st = [v[0][0] for v in self.song["notes"].values()] if self.song else []
+        self.head_note.config(text=f"(この MIDI は 最初の音まで {min(st):.2f} 秒)" if st else "")
         self.draw_lanes()
         self.update_note()
 
@@ -600,7 +626,8 @@ class App:
         pick = lambda lst: [ch + 1 for ch in range(16) if lst[ch].get()]
         self.conf.setdefault("songs", {})[os.path.basename(m)] = {
             "drop": pick(self.drop), "poly": pick(self.poly), "nobend": pick(self.nobend),
-            "vocal": self.num(self.vocal, 0)}
+            "vocal": self.num(self.vocal, 0),
+            "trim": self.trim.get(), "trim_sec": self.head_sec()}
 
     def save_all(self):
         self.save_song()
@@ -619,6 +646,12 @@ class App:
         except (tk.TclError, ValueError):
             return default
 
+    def head_sec(self):
+        try:
+            return max(0.0, min(5.0, float(self.trim_sec.get())))
+        except ValueError:
+            return 0.5
+
     def make_args(self, midi, lyric):
         chs = lambda lst: ",".join(str(ch + 1) for ch in range(16) if lst[ch].get())
         a = [midi]
@@ -634,6 +667,8 @@ class App:
             a += ["--lyric", lyric]
         if self.num(self.vocal, 0):
             a += ["--vocal", str(max(-12, min(18, self.num(self.vocal, 0))))]
+        if self.trim.get():
+            a += ["--trim-head", f"{self.head_sec():g}"]
         a += ["--miku-early", str(self.num(self.miku_early, 12)),
               "--vel", str(VEL_CHOICES.get(self.vel.get(), 8)),
               "--off-snap", str(self.num(self.off_snap, 3)),
