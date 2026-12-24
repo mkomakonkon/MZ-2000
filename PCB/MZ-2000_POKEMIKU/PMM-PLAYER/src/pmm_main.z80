@@ -1,5 +1,5 @@
 ;==========================================================
-; pmm_main.z80  -  MZ-POKEMIKU  PMM PLAYER Ver 0.2
+; pmm_main.z80  -  MZ-POKEMIKU  PMM PLAYER Ver 0.3
 ;
 ;   CMU-800 PLAYER Ver 0.33B (MKOMA) を元に、MIDI (ポケミク) 用にした
 ;   モニタ MZ-1Z001M (NiseRamFile 版) の L で読み込むと 12A0H から実行される
@@ -39,6 +39,21 @@
 ;           FFH    = 曲の終わり
 ;         (D0-DFH はチャンネルプレッシャー, F4H は MIDI で使わない番号なので借りている)
 ;
+;   05H の時 = 大きい曲 (55296 バイトを超える曲。Ver 0.3 から。偽RAMFILE の EMM1 に置く)
+;     PMM-曲名.mzt の中身: MZT のヘッダ 128 / 先頭部分 512 (L で 2000H に入る) / 4096 バイトのかたまり * n
+;     先頭部分  +0 - +35 は 04H と同じ
+;       +36 FFH (Ver 0.2 までのプレーヤーが すぐ「曲の終わり」と見るように)
+;       +37 1 = EMM に読み込み済み       +38 かたまりの数 n (1-80)
+;       +64 待ちの表 16 バイト            +80 SD カードの中のファイル名 33 バイト (残りは 0DH)
+;     かたまり = 256 バイトのブロック * 16。EMM1 の先頭から そのまま並べる
+;       ブロック  +0 演奏データ 253 バイト (04H の +52 からと同じもの)
+;                 +253 ブロックの番号 (下 8 ビット)
+;                 +254 偶数番地の合計が 0 になる数   +255 奇数番地の合計が 0 になる数
+;     L で先頭部分が入ると、続きを SD カードから EMM1 に移してからメニューになる (BIGLOAD)
+;     演奏中は 1 ブロックずつ 2200H に読み、番号と合計が違えば読み直す
+;     EMM のスロット (フラッシュ) には保存しない = 電源を切ると消える。PMV のデータは消えない
+;     2000H-21FFH 先頭部分 / 2200H-22FFH 演奏用のブロック / 3000H-3FFFH SD カードから読む場所
+;
 ;   基板 (pokemiku_if)  9EH OUT=コマンド IN bit0=テンポの合図
 ;                       9FH OUT=MIDI / F9H=全消音   IN bit0=空き 64 バイト以上
 ;
@@ -54,6 +69,12 @@ CSRXY:      EQU     11D1H           ; カーソル位置
 SONGTOP:    EQU     2000H           ; 曲データの先頭
 SONGDATA:   EQU     SONGTOP+36      ; 演奏データ
 FRAMET:     EQU     24              ; 合図 24 回 (4 分音符 = 96) で 1 コマ
+BIGF:       EQU     SONGTOP+37      ; 05H の曲: 1 = EMM に読み込み済み
+BIGN:       EQU     SONGTOP+38      ; 05H の曲: かたまりの数
+BIGTBL:     EQU     SONGTOP+64      ; 05H の曲: 待ちの表
+BIGNAME:    EQU     SONGTOP+80      ; 05H の曲: ファイル名
+PBUF:       EQU     2200H           ; 演奏用のブロック (256 バイト)
+BUF:        EQU     3000H           ; SD カードから読む場所 (4096 バイト)
 CGSTILL:    EQU     01H             ; 止まっている時に出す GRAM の面 (01H = GRAM1)
 
             ORG     12A0H
@@ -62,6 +83,7 @@ START:      LD      SP,SONGTOP      ; スタックは 2000H から下へ
             CALL    MEM2GRAM        ; 画像を GRAM へ (最初の 1 回だけ)
             LD      A,0F9H          ; 全消音
             OUT     (9FH),A
+            CALL    BIGLOAD         ; 大きい曲なら 続きを EMM に読む
 MENU:       CALL    CGON            ; CG を表示
             CALL    HEADER          ; タイトルと曲名
             LD      HL,MENUTXT
@@ -165,7 +187,10 @@ PLAY:       CALL    CHKSONG
             CALL    HEADER          ; メニューは消して タイトル・曲名・PLAYING だけ
             LD      HL,PLAYTXT
             CALL    PRSTR
-PLAY0:      CALL    SENDSPD         ; テンポ (T で変えた BPM)
+PLAY0:      LD      A,(SONGTOP+3)
+            CP      05H
+            CALL    Z,P5OPEN        ; 大きい曲: 最初のブロックを読んでおく
+            CALL    SENDSPD         ; テンポ (T で変えた BPM)
             LD      A,1             ; 最初の合図で 0 コマ目 (拍の頭に合わせる)
             LD      (ANIMT),A
             LD      HL,0            ; コマを数え直す
@@ -190,6 +215,8 @@ FIRST:      CALL    QKEY            ; 最初の合図を待ってから始める
             LD      A,(SONGTOP+3)
             CP      04H
             JP      Z,PLAY4
+            CP      05H
+            JP      Z,PLAY5
             LD      HL,SONGDATA
 
 PLOOP:      LD      A,(HL)          ; 待ち
@@ -309,6 +336,436 @@ P4W2:       CALL    QKEY            ; Q で止める
 P4W3:       LD      (ANIMT),A
             DEC     DE
             JR      P4W1
+
+;---- 05H の形 (EMM から読む。命令は 04H と同じ) ----
+PLAY5:      LD      HL,PBUF
+P5LOOP:     CALL    GETB
+            CP      0D0H
+            JR      C,P5OUT         ; 00-CFH: MIDI
+            CP      0E0H
+            JR      C,P5WAIT        ; D0-DFH: 待ち
+            CP      0F4H
+            JR      Z,P5CMD         ; F4H: 基板へのコマンド
+            CP      0FFH
+            JP      Z,PEND          ; FFH: 終わり
+P5OUT:      LD      C,A
+P5O1:       IN      A,(9FH)         ; 基板の空きが 64 バイト以上になるまで待つ
+            RRCA
+            JR      NC,P5O1
+            LD      A,C
+            OUT     (9FH),A
+            JR      P5LOOP
+P5CMD:      CALL    GETB
+            LD      B,A
+P5C1:       CALL    GETB
+            OUT     (9EH),A
+            DJNZ    P5C1
+            JR      P5LOOP
+P5WAIT:     AND     0FH
+            CP      0FH
+            JR      Z,P5W16
+            PUSH    HL
+            LD      HL,BIGTBL       ; 待ちの表 (2040H-204FH)
+            ADD     A,L
+            LD      L,A
+            LD      E,(HL)
+            LD      D,0
+            POP     HL
+            JR      P5W1
+P5W16:      CALL    GETB
+            LD      E,A
+            CALL    GETB
+            LD      D,A
+P5W1:       LD      A,D
+            OR      E
+            JR      Z,P5LOOP
+P5W2:       CALL    QKEY            ; Q で止める
+            JP      Z,PSTOP
+            IN      A,(9EH)         ; 合図が来るまで待つ
+            RRCA
+            JR      NC,P5W2
+            LD      A,(ANIMT)       ; 合図 24 回 (1/4 拍) で 1 コマ
+            DEC     A
+            JR      NZ,P5W3
+            CALL    ANIMSTEP
+            LD      A,FRAMET
+P5W3:       LD      (ANIMT),A
+            DEC     DE
+            JR      P5W1
+
+; 演奏データを 1 バイト A に読む (HL = PBUF の中の位置。BC, DE は変えない)
+GETB:       LD      A,L
+            CP      253
+            CALL    Z,NEXTBLK
+            LD      A,(HL)
+            INC     L
+            RET
+
+P5OPEN:     LD      HL,0            ; 曲の頭のブロックから
+            LD      (BLKNO),HL
+; 次のブロックを EMM1 から PBUF に読む (HL = PBUF)
+NEXTBLK:    PUSH    BC
+            PUSH    DE
+            LD      D,0             ; 読み直しは 256 回まで
+NB1:        LD      HL,(BLKNO)
+            XOR     A
+            OUT     (0A4H),A
+            LD      A,L
+            OUT     (0A5H),A
+            LD      A,H
+            OUT     (0A6H),A
+            LD      E,L
+            LD      HL,PBUF
+            LD      BC,00A7H
+            INIR
+            DEC     H
+            LD      C,E
+            CALL    CHKBLK
+            JR      Z,NB2
+            DEC     D
+            JR      NZ,NB1
+            LD      SP,SONGTOP      ; EMM が読めない: 音を止めてメニューへ
+            LD      A,0F9H
+            OUT     (9FH),A
+            JP      MENU
+NB2:        LD      HL,(BLKNO)
+            INC     HL
+            LD      (BLKNO),HL
+            LD      HL,PBUF
+            POP     DE
+            POP     BC
+            RET
+
+; HL (下 = 00H) からの 256 バイトの 番号 (= C) と合計を確かめる (Z = 正しい。H, C, D, E は変えない)
+CHKBLK:     XOR     A
+            CALL    SUM128          ; 偶数番地
+            RET     NZ
+            INC     L               ; (A = 0)
+            CALL    SUM128          ; 奇数番地
+            RET     NZ
+            LD      L,253
+            LD      A,(HL)
+            CP      C
+            RET
+SUM128:     LD      B,16
+SU1:
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            ADD     A,(HL)
+            INC     L
+            INC     L
+            DJNZ    SU1
+            OR      A
+            RET
+
+;----------------------------------------------------------
+; 大きい曲 (05H) の続きを SD カードから EMM1 に読む。ほかの曲、読み込み済みの時は 何もしない
+;   L の直後は 読む位置が続きの先頭にあるはず。違えば ファイルを開き直す
+;   (SD カードの命令の説明は PMV-PLAYER の pmv_sdwrite.z80)
+;----------------------------------------------------------
+BIGLOAD:    CALL    CHKSONG
+            RET     NZ
+            LD      A,(SONGTOP+3)
+            CP      05H
+            RET     NZ
+            LD      A,(BIGF)
+            OR      A
+            RET     NZ
+            CALL    CGOFF
+            CALL    HEADER
+            LD      HL,TXLOAD
+            CALL    PRSTR
+            LD      A,4             ; やり直しは 3 回まで
+            LD      (REDO),A
+            CALL    PROBE
+            JR      Z,BL2
+BL1:        CALL    REOPEN
+            JR      NZ,BLSD
+            CALL    PROBE
+            JR      NZ,BLSD
+BL2:        XOR     A
+            LD      (CHN),A
+            CALL    SHOWPC
+            LD      HL,BUF+512      ; 最初のかたまりは 512 バイト読んである
+            LD      DE,4096-512
+            JR      BL4
+BL3:        CALL    SHOWPC
+            LD      HL,BUF
+            LD      DE,4096
+BL4:        CALL    SDRDHL
+            JR      NZ,BLSD
+            CALL    CHKCH           ; 受け取ったデータを確かめる
+            JR      NZ,BLAGAIN
+            CALL    WRCH            ; EMM1 に書いて読み比べる
+            JR      NZ,BLEMM
+            CALL    QKEY
+            JR      Z,BLSTOP
+            LD      HL,CHN
+            INC     (HL)
+            LD      A,(BIGN)
+            CP      (HL)
+            JR      NZ,BL3
+            LD      A,1
+            LD      (BIGF),A
+            RET
+BLAGAIN:    LD      HL,REDO
+            DEC     (HL)
+            JR      NZ,BL1
+            LD      HL,TXEDAT
+            JR      BLERR
+BLSD:       LD      HL,TXESD
+            JR      BLERR
+BLEMM:      LD      HL,TXEEMM
+BLERR:      CALL    PRSTR
+            CALL    INPUT           ; 何かキーを押すとメニューへ
+BLSTOP:     XOR     A               ; 途中までなので 曲は無いことにする
+            LD      (SONGTOP),A
+            RET
+
+; 進み具合 (同じ行に書き直す)  CHN * 100 / BIGN
+SHOWPC:     XOR     A
+            LD      (CSRXY),A
+            LD      HL,TXNOW
+            CALL    PRSTR
+            LD      HL,0
+            LD      DE,100
+            LD      A,(CHN)
+            OR      A
+            JR      Z,SP2
+            LD      B,A
+SP1:        ADD     HL,DE
+            DJNZ    SP1
+SP2:        LD      A,(BIGN)
+            LD      E,A
+            LD      D,0
+            LD      B,0FFH
+SP3:        INC     B
+            OR      A
+            SBC     HL,DE
+            JR      NC,SP3
+            LD      A,B             ; 0-99
+            LD      B,2FH
+SP4:        INC     B
+            SUB     10
+            JR      NC,SP4
+            ADD     A,3AH
+            LD      C,A
+            LD      A,B
+            CALL    PRNTA
+            LD      A,C
+            CALL    PRNTA
+            LD      A,25H           ; "%"
+            JP      PRNTA
+
+; BUF の 4096 バイト (16 ブロック) の 番号と合計 (Z = 正しい)
+CHKCH:      LD      A,(CHN)
+            ADD     A,A
+            ADD     A,A
+            ADD     A,A
+            ADD     A,A
+            LD      C,A
+            LD      HL,BUF
+            LD      D,16
+CC1:        CALL    CHKBLK
+            RET     NZ
+            LD      L,0
+            INC     H
+            INC     C
+            DEC     D
+            JR      NZ,CC1
+            RET
+
+; BUF の 4096 バイトを EMM1 の CHN 番目に書き、読み比べる (Z = 正しい)
+WRCH:       XOR     A
+            LD      (TRY),A
+WC1:        CALL    EMMADR
+            LD      HL,BUF
+            LD      BC,00A7H
+            LD      D,10H
+WC2:        OTIR
+            DEC     D
+            JR      NZ,WC2
+            CALL    EMMADR
+            LD      HL,BUF
+            LD      DE,1000H
+WC3:        IN      A,(0A7H)
+            CP      (HL)
+            JR      NZ,WC4
+            INC     HL
+            DEC     E
+            JR      NZ,WC3
+            DEC     D
+            JR      NZ,WC3
+            RET
+WC4:        LD      HL,TRY
+            INC     (HL)
+            JR      NZ,WC1
+            INC     A               ; 256 回駄目だった: NZ にする
+            OR      1
+            RET
+EMMADR:     XOR     A
+            OUT     (0A4H),A
+            LD      A,(CHN)
+            RRCA
+            RRCA
+            RRCA
+            RRCA
+            LD      E,A
+            AND     0F0H
+            OUT     (0A5H),A
+            LD      A,E
+            AND     0FH
+            OUT     (0A6H),A
+            RET
+
+; 512 バイト読んで 続きの先頭か確かめる (Z = 続きの先頭だった)
+;   先頭部分だった時は もう 512 バイト読む
+PROBE:      CALL    PB2
+            RET     NZ
+            LD      HL,BUF
+            LD      DE,IDTXT
+            LD      B,4
+PB1:        LD      A,(DE)
+            CP      (HL)
+            JR      NZ,PB3
+            INC     HL
+            INC     DE
+            DJNZ    PB1
+            CALL    PB2
+            RET     NZ
+PB3:        LD      HL,BUF
+            LD      C,0
+            CALL    CHKBLK
+            RET     NZ
+            INC     H
+            LD      L,C
+            INC     C
+            JP      CHKBLK
+PB2:        LD      HL,BUF
+            LD      DE,512
+            JR      SDRDHL
+
+; ファイルを開き直す (Z = 開けた。駄目なら A = 答えの番号)
+REOPEN:     LD      A,93H
+            CALL    SDCMD
+            OR      A
+            RET     NZ
+            LD      HL,BIGNAME
+            LD      B,33
+RO1:        LD      A,(HL)
+            INC     HL
+            CALL    SND
+            DJNZ    RO1
+            CALL    RCV
+            OR      A
+            RET     NZ
+            CALL    RCV
+            OR      A
+            RET     NZ
+            LD      B,128
+RO2:        CALL    RCV
+            DJNZ    RO2
+            CALL    RCV
+            OR      A
+            RET
+
+; SD カードから DE バイトを HL に読む (Z = 読めた)
+SDRDHL:     PUSH    DE
+            LD      A,94H
+            CALL    SDCMD
+            OR      A
+            JR      NZ,SR9
+            CALL    RCV             ; ファイルがあるか
+            OR      A
+            JR      NZ,SR9
+            CALL    RCV             ; 開けたか、まだ続きがあるか
+            OR      A
+            JR      NZ,SR9
+            POP     DE
+            LD      A,E
+            CALL    SND
+            LD      A,D
+            CALL    SND
+SR1:        IN      A,(0A2H)        ; データが出るのを待つ
+            RLA
+            JR      NC,SR1
+            IN      A,(0A1H)
+            LD      (HL),A
+            INC     HL
+            LD      A,05H           ; 受け取った
+            OUT     (0A3H),A
+SR2:        IN      A,(0A2H)
+            RLA
+            JR      C,SR2
+            LD      A,04H
+            OUT     (0A3H),A
+            DEC     DE
+            LD      A,D
+            OR      E
+            JR      NZ,SR1
+            CALL    RCV
+            OR      A
+            RET
+SR9:        POP     DE
+            RET
+
+; 命令 A を送って 答えを A に受け取る
+SDCMD:      CALL    SND
+; 1 バイト受け取る
+RCV:        IN      A,(0A2H)
+            RLA
+            JR      NC,RCV
+            IN      A,(0A1H)
+            PUSH    AF
+            LD      A,05H
+            OUT     (0A3H),A
+RC1:        IN      A,(0A2H)
+            RLA
+            JR      C,RC1
+            LD      A,04H
+            OUT     (0A3H),A
+            POP     AF
+            RET
+; A を送る (上の 4 ビット、下の 4 ビットの順)
+SND:        PUSH    AF
+            RRA
+            RRA
+            RRA
+            RRA
+            CALL    SN4
+            POP     AF
+SN4:        AND     0FH
+            OUT     (0A0H),A
+            LD      A,05H
+            OUT     (0A3H),A
+SN5:        IN      A,(0A2H)
+            RLA
+            JR      NC,SN5
+            LD      A,04H
+            OUT     (0A3H),A
+SN6:        IN      A,(0A2H)
+            RLA
+            JR      C,SN6
+            RET
 
 ; Q を押していれば Z  (キーストローブ 6, V0.33B の TIMING と同じ)
 QKEY:       IN      A,(0E8H)
@@ -581,7 +1038,7 @@ SSP4:       LD      A,0DH
 ;----------------------------------------------------------
 HDRTXT:     DB      00H,00H         ; カーソル 0,0
             DB      06H             ; 画面クリア
-            DB      "*** MZ-POKEMIKU PMM PLAYER Ver0.2 ***",0DH
+            DB      "*** MZ-POKEMIKU PMM PLAYER Ver0.3 ***",0DH
             DB      "SONG: ",00H
 ; 文字は 7 行目まで (その下は CG)。左端の短い文字だけ
 MENUTXT:    DB      0DH
@@ -595,6 +1052,12 @@ TEMPTXT:    DB      0DH,"BPM(0=SONG)? ",00H
 TXTSONG:    DB      "SONG",00H
 TXTBPM:     DB      " BPM",00H
 TXTNONE:    DB      "(NONE)",00H
+TXLOAD:     DB      0DH,"Q:STOP",0DH,00H
+TXNOW:      DB      "LOADING ",00H
+TXESD:      DB      0DH,"SD CARD ERROR",00H
+TXEDAT:     DB      0DH,"DATA ERROR",00H
+TXEEMM:     DB      0DH,"EMM ERROR",00H
+IDTXT:      DB      "PMM",05H
 PLAYTXT:    DB      0DH
             DB      "PLAYING ... Q:STOP",00H
 
@@ -604,6 +1067,10 @@ LOOPF:      DB      0
 ANIMT:      DB      0               ; 次のコマまでの合図の数
 ANIMK:      DB      0               ; 今のコマ番号の下位
 FRAMEN:     DW      0               ; 演奏を始めてからのコマの数
+BLKNO:      DW      0               ; 大きい曲: 次に読むブロックの番号
+CHN:        DB      0               ; 大きい曲: 読み込み中のかたまりの番号
+REDO:       DB      0
+TRY:        DB      0
 GRAMOK:     DB      0               ; 1 = GRAM へ展開済み
 GRAMF:      DB      1               ; 1 = 画像あり (build_pmm_ipl.py が書き換える)
 PMMEND:
