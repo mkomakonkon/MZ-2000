@@ -14,21 +14,21 @@ flowchart TD
     Q0{"ポケミクで<br>音を鳴らす?"}
     Q0 -- "はい" --> MIDI[/"MIDI ファイル"/]
     Q0 -- "いいえ<br>(動画だけ)" --> MOV
-    MIDI --> S["[PC] ①<br>smf2pmm<br>で変換"]
+    MIDI --> S["① smf2pmm で変換<br>(PMM-PLAYER フォルダ)"]
     S --> Q1{"ミクに<br>歌わせる?"}
-    Q1 -- "はい" --> LY["[PC]<br>_LYRIC.txt<br>に歌詞を書き<br>①をもう一度"]
+    Q1 -- "はい" --> LY["_LYRIC.txt に歌詞を書き<br>MIDI と一緒に①をもう一度"]
     LY --> PMM
-    Q1 -- "いいえ" --> PMM[/"<b>PMM-曲名.mzt</b><br>曲だけの<br>データ"/]
+    Q1 -- "いいえ" --> PMM[/"<b>PMM-曲名.mzt</b><br>曲だけのデータ"/]
     PMM --> Q2{"動画も<br>流す?"}
 
-    Q2 -- "いいえ" --> A1["[MZ]<br>モニタの L で<br><b>PMM-PLAYER</b>"]
-    A1 --> A2["[MZ]<br>メニューで L<br>PMM-曲名.mzt<br>P で演奏"]
+    Q2 -- "いいえ" --> A1["モニタの L で<br><b>PMM-PLAYER.mzt</b>"]
+    A1 --> A2["メニューの L で<br>PMM-曲名.mzt<br>P で演奏"]
 
-    Q2 -- "はい" --> G["[PC] ②<br>pmv_gui で<br>「自動で<br>合わせる」<br>(動画だけ<br>でもよい)"]
+    Q2 -- "はい" --> G["② pmv_gui.exe で<br>「自動で合わせる」<br>(動画だけでもよい)"]
     MOV[/"動画ファイル"/] --> G
-    G --> PMV[/"<b>PMV-名前.mzt</b><br>動画 (+ 曲)<br>のデータ"/]
-    PMV --> W["[MZ] ③<br>モニタの L で<br>PMV-名前.mzt<br>Y で EMM に<br>書き込む"]
-    W --> P["[MZ] ④<br>モニタの L で<br><b>PMV-PLAYER</b><br>P で再生<br>(動画だけ<br>なら V)"]
+    G --> PMV[/"<b>PMV-名前.mzt</b><br>動画 (+ 曲) のデータ"/]
+    PMV --> W["③ モニタの L で<br>PMV-名前.mzt<br>Y で EMM に書き込む"]
+    W --> P["④ モニタの L で<br><b>PMV-PLAYER.mzt</b><br>P で再生<br>(動画だけなら V)"]
     P --> Q3{"動画と曲が<br>ずれる?"}
     Q3 -- "はい" --> G
     Q3 -- "いいえ" --> OK(["完成"])
@@ -43,9 +43,7 @@ flowchart TD
     class Q0,Q1,Q2,Q3,OK ask
 ```
 
-青 `[PC]` = Windows パソコンでの作業、緑 `[MZ]` = MZ-2000 での作業、黄 = ファイル、灰 = 質問と完成
-
-①の `smf2pmm` は [PMM-PLAYER](../PMM-PLAYER/README.md) フォルダにあります。歌詞を入れる時は、`_LYRIC.txt` を MIDI と一緒にもう一度①に入れます。
+青 = Windows パソコンでの作業、緑 = MZ-2000 での作業、黄 = ファイル、灰 = 質問と完成
 
 | ファイル | 中身 | 使う所 |
 |---|---|---|
