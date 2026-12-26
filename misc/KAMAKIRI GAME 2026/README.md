@@ -2,7 +2,7 @@
 
 SHARP MZ-2000 / MZ-2200 用のアクションゲームです。
 MZ-2000 BASIC（MZ-1Z001）で作った「カマキリゲーム」を元に、全体をマシン語（Z80）で作り直しました。
-
+[![デモ](https://img.youtube.com/vi/TfjtBF8FwYY/0.jpg)](https://www.youtube.com/watch?v=TfjtBF8FwYY)
 ![タイトル画面](title.png)
 
 トランポリンの床で跳ね、羽で飛び、カマをふって家を目指します。
