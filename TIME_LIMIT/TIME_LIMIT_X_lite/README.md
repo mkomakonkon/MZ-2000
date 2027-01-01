@@ -1,6 +1,6 @@
 # TIME LIMIT X lite
 
-MZ-2000 / MZ-2200 用のレースゲームです。[TIME LIMIT X](../TIME_LIMIT_X) を、**CMU-800 だけで遊べる**ようにした版です。エミュレータでも遊べます。
+MZ-2000 / MZ-2200 用のレースゲームです。[TIME LIMIT X](../TIME_LIMIT_X) を、**NiseRamFile と CMU-800 だけで遊べる**ようにした版です。エミュレータでも遊べます。
 制限時間内に 10km を走り切ります。全 4 ラウンドです。
 
 ![タイトル](picture/title.png)
