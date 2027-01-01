@@ -10,9 +10,7 @@ MZ-2000 用のレースゲームです。以前作った TIME LIMIT を、全部
 - ナビ役の「くるみ」がカーブを教えてくれます。ただし、サビになると仕事を忘れて勝手に歌いだします (歌詞はくるみの即興)。歌いすぎると監督に叱られます
 - ポケット・ミクをつなぐと、BGM・歌・効果音が鳴ります。追い抜く相手のエンジン音は、相手のいる側から聞こえます
 
-<!-- 動画を公開したら、次の行の URL を書き換えて、前後の記号を外す
 [プレイ動画 (YouTube)](https://youtu.be/sOW8qAlKbzo)
--->
 
 ![ラウンド 1〜4](picture/rounds.png)
 
@@ -24,8 +22,8 @@ MZ-2000 用のレースゲームです。以前作った TIME LIMIT を、全部
 |---|---|---|
 | MZ-2000 | 必須 | GRAM 3 面 (カラー) |
 | [MZ-2000_SD-NiseRamFile-](https://github.com/yanataka60/MZ-2000_SD-NiseRamFile-) の基板 | 必須 | 景色・絵・曲のデータを EMM (スロット 31) に入れます |
-| [ポケミク基板](https://github.com/mkomakonkon/MZ-2000/tree/main/PCB/MZ-2000_POKEMIKU) と ポケット・ミク (NSX-39) | あれば豪華 | BGM・くるみの歌・エンジン音などの効果音 |
-| [VOCALUINO4CMU](https://github.com/mkomakonkon/MZ-2000/tree/main/PCB/VOCALUINO4CMU) と ATP3011 2 個 | あれば豪華 | くるみと監督のセリフ |
+| [ポケミク基板](https://github.com/mkomakonkon/MZ-2000/tree/master/PCB/MZ-2000_POKEMIKU) と ポケット・ミク (NSX-39) | あれば豪華 | BGM・くるみの歌・エンジン音などの効果音 |
+| [VOCALUINO4CMU](https://github.com/mkomakonkon/MZ-2000/tree/master/PCB/VOCALUINO4CMU) と ATP3011 2 個 | あれば豪華 | くるみと監督のセリフ |
 
 - 画面は、本体のカラー出力でも NiseRamFile 基板の VGA 出力でも見られます。
 - ポケミクが無い時は、効果音の一部が本体のビープ音になり、BGM は鳴りません。
@@ -73,7 +71,7 @@ MZ-2000 用のレースゲームです。以前作った TIME LIMIT を、全部
 
 ### 2. ポケミク (使う場合)
 
-RP2350B のファームウェアは、[POKEMIKU & MIDI Prototype](https://github.com/mkomakonkon/MZ-2000/tree/main/PCB/MZ-2000_POKEMIKU) の `pokemiku_if.uf2` がそのまま使えます。
+RP2350B のファームウェアは、[POKEMIKU & MIDI Prototype](https://github.com/mkomakonkon/MZ-2000/tree/master/PCB/MZ-2000_POKEMIKU/POKEMIKU%20%26%20MIDI%20Prototype) の `pokemiku_if.uf2` がそのまま使えます。
 ポケミクを USB でつないでから、ゲームを起動してください。
 
 ### 3. VOCALUINO4CMU (使う場合)
@@ -142,7 +140,7 @@ RP2350B のファームウェアは、[POKEMIKU & MIDI Prototype](https://github
 - 画面は 640×200 ドット、8 色です。変わった所だけを描き直して、毎秒 10〜20 コマくらいで動きます (相手の車が集まると下がります)
 - 遠くの街や海は EMM に入っていて、カーブに合わせて `INI` 命令で画面へ直接流し込んでいます
 - 曲は、描画の合間に少しずつ進めています。割り込みは使っていません
-- 曲データは [PMM](https://github.com/mkomakonkon/MZ-2000/tree/main/PCB/MZ-2000_POKEMIKU) と同じ「詰めた MIDI」です
+- 曲データは [PMM](https://github.com/mkomakonkon/MZ-2000/tree/master/PCB/MZ-2000_POKEMIKU/PMM-PLAYER) と同じ「詰めた MIDI」です
 
 ## クレジット
 
