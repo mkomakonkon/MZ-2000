@@ -10,8 +10,9 @@ MZ-2000 用のレースゲームです。以前作った TIME LIMIT を、全部
 - ナビ役の「くるみ」がカーブを教えてくれます。仕事中なのに、サビになると歌いだします ([くるみの紹介](#ナビ役くるみ))
 - ポケット・ミクをつなぐと、BGM・歌・効果音が鳴ります。追い抜く相手のエンジン音は、相手のいる側から聞こえます
 
-- [PV (YouTube・約 1 分)](https://youtu.be/JIbepVGa4R0) … くるみが歌います
-- [プレイ動画 (YouTube)](https://youtu.be/sOW8qAlKbzo)
+| PV (約 1 分・くるみが歌います) | プレイ動画 |
+|---|---|
+| [![くるみ PV](https://img.youtube.com/vi/JIbepVGa4R0/mqdefault.jpg)](https://youtu.be/JIbepVGa4R0) | [![プレイ動画](https://img.youtube.com/vi/sOW8qAlKbzo/mqdefault.jpg)](https://youtu.be/sOW8qAlKbzo) |
 
 ![ラウンド 1〜4](picture/rounds.png)
 
